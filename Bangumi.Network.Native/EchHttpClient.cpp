@@ -81,13 +81,26 @@ namespace
         std::vector<std::string> ips;
         int64_t age_ms = 0;
         bool ech_config_rejected = false;
+        std::string ech_config_rejection_reason;
     };
-    struct RefreshResult { bool success = false; bool ech_config_rejected = false; std::vector<std::string> ips; std::string error; };
-    struct RefreshJob { std::string host, config; std::shared_ptr<std::promise<RefreshResult>> promise; };
+    struct RefreshResult
+    {
+        bool success = false;
+        bool ech_config_rejected = false;
+        std::string ech_config_rejection_reason;
+        std::vector<std::string> ips;
+        std::string error;
+        uint64_t refresh_id = 0;
+        std::vector<std::string> diagnostics;
+    };
+    struct RefreshJob { std::string host, config; std::shared_ptr<std::promise<RefreshResult>> promise; uint64_t refresh_id = 0; bool background = false; };
     std::mutex cache_mutex;
     std::string cached_ech_config;
     steady_clock::time_point ech_config_created{};
     steady_clock::time_point ech_refresh_retry_after{};
+    uint64_t ech_config_generation = 0;
+    std::atomic<uint64_t> ech_rejection_refresh_generation{ 0 };
+    std::mutex ech_rejection_refresh_mutex;
     std::mutex ech_fetch_mutex;
     std::shared_future<std::string> ech_fetch_future;
     std::shared_ptr<std::promise<std::string>> ech_fetch_promise;
@@ -98,6 +111,8 @@ namespace
     std::condition_variable refresh_cv;
     std::queue<RefreshJob> refresh_queue;
     std::unordered_map<std::string, std::shared_future<RefreshResult>> active_refreshes;
+    std::unordered_map<std::string, uint64_t> active_refresh_ids;
+    std::atomic<uint64_t> next_refresh_id{ 1 };
     std::unordered_map<std::string, unsigned> refresh_failures;
     std::unordered_map<std::string, steady_clock::time_point> refresh_backoff_until;
     bool refresh_worker_started = false, refresh_worker_stopping = false;
@@ -694,7 +709,13 @@ namespace
         OPENSSL_free(outer_sni);
         return status;
     }
-    int log_tls_failure(SSL* ssl, int ret, Windows::Data::Json::JsonArray const& logs, char const* operation)
+    bool is_ech_config_rejection(std::string const& failure_reason)
+    {
+        // Only a confirmed ECH rejection invalidates cached configuration.
+        // Other ECH and TLS handshake errors must remain ordinary failures.
+        return failure_reason == "ECH_CONFIG_REJECTED";
+    }
+    int log_tls_failure(SSL* ssl, int ret, Windows::Data::Json::JsonArray const& logs, char const* operation, bool* ech_required_error = nullptr)
     {
         // SSL_get_error must immediately follow the failed TLS operation.
         const int ssl_error = SSL_get_error(ssl, ret);
@@ -706,6 +727,7 @@ namespace
             char message[256]{};
             ERR_error_string_n(err, message, sizeof(message));
             stage(logs, std::string(operation) + " OPENSSL_ERROR=" + message);
+            if (ech_required_error && lower_ascii(message).find("ech required") != std::string::npos) *ech_required_error = true;
             any = true;
         }
         if (!any) stage(logs, std::string(operation) + " OPENSSL_ERROR_QUEUE=empty");
@@ -1084,9 +1106,19 @@ namespace
         const int connect_ret = SSL_connect(ssl);
         if (connect_ret != 1)
         {
-            const int tls_error = log_tls_failure(ssl, connect_ret, logs, "TLS_CONNECT_FAILED");
-            if (failure_reason) *failure_reason = ech ? "ECH_TLS_HANDSHAKE_FAILED" : "TLS_HANDSHAKE_FAILED";
-            if (ech) log_ech_status(ssl, logs, "ECH_HANDSHAKE_FAILURE_STATUS");
+            bool ech_required_error = false;
+            const int tls_error = log_tls_failure(ssl, connect_ret, logs, "TLS_CONNECT_FAILED", &ech_required_error);
+            auto ech_status = SSL_ECH_STATUS_NOT_TRIED;
+            if (ech) ech_status = log_ech_status(ssl, logs, "ECH_HANDSHAKE_FAILURE_STATUS");
+            const bool ech_rejected = ech && (ech_status == SSL_ECH_STATUS_FAILED_ECH || ech_required_error);
+            if (failure_reason)
+            {
+                *failure_reason = ech_rejected
+                    ? "ECH_CONFIG_REJECTED"
+                    : ech ? "ECH_TLS_HANDSHAKE_FAILED" : "TLS_HANDSHAKE_FAILED";
+            }
+            if (ech_rejected)
+                stage(logs, std::string("ECH_CONFIG_REJECTED reason=") + (ech_status == SSL_ECH_STATUS_FAILED_ECH ? "SSL_ECH_STATUS_FAILED_ECH" : "OPENSSL_ECH_REQUIRED_ERROR"));
             auto verify = SSL_get_verify_result(ssl);
             if (verify != X509_V_OK)
             {
@@ -1109,7 +1141,7 @@ namespace
         if (ech)
         {
             auto status = log_ech_status(ssl, logs, std::string(ech_phase) + "_ECH_STATUS");
-            if (status != SSL_ECH_STATUS_SUCCESS) { stage(logs, "ECH_NEGOTIATION_FAILED: refusing non-ECH success"); if (failure_reason) *failure_reason = "ECH_NEGOTIATION_FAILED"; SSL_free(ssl); return nullptr; }
+            if (status != SSL_ECH_STATUS_SUCCESS) { stage(logs, "ECH_NEGOTIATION_FAILED: refusing non-ECH success"); if (failure_reason) *failure_reason = status == SSL_ECH_STATUS_FAILED_ECH ? "ECH_CONFIG_REJECTED" : "ECH_NEGOTIATION_FAILED"; if (status == SSL_ECH_STATUS_FAILED_ECH) stage(logs, "ECH_CONFIG_REJECTED reason=SSL_ECH_STATUS_FAILED_ECH"); SSL_free(ssl); return nullptr; }
         }
         return ssl;
     }
@@ -1161,7 +1193,7 @@ namespace
                 auto ech_status = log_ech_status(ssl, logs, "ECH_BOOTSTRAP_GREASE_STATUS");
                 unsigned char* config = nullptr; size_t len = 0;
                 int ok = ech_status == SSL_ECH_STATUS_SUCCESS ? 0 : SSL_ech_get1_retry_config(ssl, &config, &len);
-                if (ok == 1 && config && len) { std::string result(reinterpret_cast<char*>(config), len); OPENSSL_free(config); SSL_free(ssl); closesocket(s); const auto fetched_utc_ms = utc_now_ms(); { std::lock_guard<std::mutex> lock(cache_mutex); cached_ech_config = result; ech_config_created = steady_clock::now(); ech_refresh_retry_after = {}; ech_disk_loaded = true; } persist_ech_cache(result, fetched_utc_ms, logs); record_ip_tcp_result("ECH_BOOTSTRAP", "cloudflare-ech.com", "443", ip, true, race.elapsed_ms, true); stage(logs, "ECH_RETRY_CONFIG=obtained bytes=" + std::to_string(len) + " bootstrap_ip=" + ip + " elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - attempt_started).count())); return result; }
+                if (ok == 1 && config && len) { std::string result(reinterpret_cast<char*>(config), len); OPENSSL_free(config); SSL_free(ssl); closesocket(s); const auto fetched_utc_ms = utc_now_ms(); { std::lock_guard<std::mutex> lock(cache_mutex); cached_ech_config = result; ech_config_created = steady_clock::now(); ech_refresh_retry_after = {}; ech_disk_loaded = true; ++ech_config_generation; } persist_ech_cache(result, fetched_utc_ms, logs); record_ip_tcp_result("ECH_BOOTSTRAP", "cloudflare-ech.com", "443", ip, true, race.elapsed_ms, true); stage(logs, "ECH_RETRY_CONFIG=obtained bytes=" + std::to_string(len) + " bootstrap_ip=" + ip + " elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - attempt_started).count())); return result; }
                 if (config) OPENSSL_free(config);
                 stage(logs, "ECH_BOOTSTRAP_ATTEMPT_FAILED address=" + ip + " phase=ECH_RETRY_CONFIG");
             }
@@ -1221,42 +1253,56 @@ namespace
         }
         return result;
     }
-    std::vector<std::string> query_doh(SSL_CTX* ctx, std::string const& config, std::string const& host, std::vector<std::string> const& bootstrap_ips, Windows::Data::Json::JsonArray const& logs, bool* ech_config_rejected = nullptr)
+    std::vector<std::string> query_doh(SSL_CTX* ctx, std::string const& config, std::string const& host, std::vector<std::string> const& bootstrap_ips, Windows::Data::Json::JsonArray const& logs, bool* ech_config_rejected = nullptr, std::string* ech_config_rejection_reason = nullptr, uint64_t refresh_id = 0)
     {
+        const auto doh_started = steady_clock::now();
+        std::string final_doh_failure = "TCP";
         stage(logs, "DOH_OVER_ECH=START hostname=" + host);
+        stage(logs, "DOH_BOOTSTRAP_CANDIDATES task_id=" + std::to_string(refresh_id) + " host=" + host + " endpoint=cloudflare-dns.com addresses=" + format_ip_list(bootstrap_ips));
         std::unordered_set<std::string> excluded;
+        size_t endpoint_attempt = 0;
         while (true)
         {
             auto race = connect_race(bootstrap_ips, excluded, "443", "DOH_ECH", "cloudflare-dns.com", logs, nullptr);
             if (race.socket == INVALID_SOCKET) break;
             const auto ip = race.ip;
+            ++endpoint_attempt;
             excluded.insert(ip);
             SOCKET s = race.socket;
+            stage(logs, "DOH_ENDPOINT_ATTEMPT task_id=" + std::to_string(refresh_id) + " host=" + host + " endpoint=" + ip + " index=" + std::to_string(endpoint_attempt) + " TCP_elapsed_ms=" + std::to_string(race.elapsed_ms));
             std::string handshake_failure;
-            SSL* ssl = handshake(ctx, s, "cloudflare-dns.com", config, true, logs, &handshake_failure, "DOH"); if (!ssl) { if (ech_config_rejected && handshake_failure == "ECH_NEGOTIATION_FAILED") *ech_config_rejected = true; stage(logs, "DOH_STAGE=" + handshake_failure + " endpoint=" + ip); closesocket(s); continue; }
+            const auto tls_started = steady_clock::now();
+            SSL* ssl = handshake(ctx, s, "cloudflare-dns.com", config, true, logs, &handshake_failure, "DOH");
+            const auto tls_elapsed_ms = duration_cast<milliseconds>(steady_clock::now() - tls_started).count();
+            if (!ssl) { if (ech_config_rejected && is_ech_config_rejection(handshake_failure)) { *ech_config_rejected = true; if (ech_config_rejection_reason && ech_config_rejection_reason->empty()) *ech_config_rejection_reason = handshake_failure; stage(logs, "ECH_CONFIG_REFRESH_TRIGGER source=DOH host=" + host + " reason=" + handshake_failure); } final_doh_failure = handshake_failure.empty() ? "TLS_OR_ECH_HANDSHAKE" : handshake_failure; stage(logs, "DOH_TLS_RESULT task_id=" + std::to_string(refresh_id) + " host=" + host + " endpoint=" + ip + " result=failed failure=" + final_doh_failure + " elapsed_ms=" + std::to_string(tls_elapsed_ms)); stage(logs, "DOH_STAGE=" + handshake_failure + " endpoint=" + ip); closesocket(s); continue; }
+            stage(logs, "DOH_TLS_RESULT task_id=" + std::to_string(refresh_id) + " host=" + host + " endpoint=" + ip + " result=success elapsed_ms=" + std::to_string(tls_elapsed_ms) + " certificate=verified ech=accepted");
             record_ip_tcp_result("DOH_ECH", "cloudflare-dns.com", "443", ip, true, race.elapsed_ms, true);
             std::string req = "GET /dns-query?name=" + host + "&type=A HTTP/1.1\r\nHost: cloudflare-dns.com\r\nAccept: application/dns-json\r\nConnection: close\r\n\r\n";
-            if (!write_all(ssl, req, nullptr)) { stage(logs, "DOH_STAGE=HTTP_REQUEST_WRITE_FAILED endpoint=" + std::string(ip)); SSL_free(ssl); closesocket(s); continue; }
+            const auto http_started = steady_clock::now();
+            if (!write_all(ssl, req, nullptr)) { final_doh_failure = "HTTP_REQUEST_WRITE"; stage(logs, "DOH_STAGE=HTTP_REQUEST_WRITE_FAILED endpoint=" + std::string(ip) + " elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - http_started).count())); SSL_free(ssl); closesocket(s); continue; }
             auto raw = read_all(ssl); SSL_free(ssl); closesocket(s);
-            if (raw.empty()) { stage(logs, "DOH_STAGE=HTTP_RESPONSE_EMPTY endpoint=" + std::string(ip)); continue; }
-            auto split = raw.find("\r\n\r\n"); if (split == std::string::npos) { stage(logs, "DOH_STAGE=HTTP_RESPONSE_MALFORMED endpoint=" + std::string(ip)); continue; }
+            const auto http_elapsed_ms = duration_cast<milliseconds>(steady_clock::now() - http_started).count();
+            if (raw.empty()) { final_doh_failure = "HTTP_RESPONSE_EMPTY"; stage(logs, "DOH_STAGE=HTTP_RESPONSE_EMPTY endpoint=" + std::string(ip) + " elapsed_ms=" + std::to_string(http_elapsed_ms)); continue; }
+            auto split = raw.find("\r\n\r\n"); if (split == std::string::npos) { final_doh_failure = "HTTP_RESPONSE_MALFORMED"; stage(logs, "DOH_STAGE=HTTP_RESPONSE_MALFORMED endpoint=" + std::string(ip) + " raw_bytes=" + std::to_string(raw.size()) + " elapsed_ms=" + std::to_string(http_elapsed_ms)); continue; }
             auto headers = raw.substr(0, split);
             auto body = raw.substr(split + 4);
             auto lower_headers = lower_ascii(headers);
             if (lower_headers.find("transfer-encoding: chunked") != std::string::npos)
             {
                 try { body = decode_chunked(body); }
-                catch (hresult_error const&) { stage(logs, "DOH_STAGE=HTTP_CHUNKED_RESPONSE_MALFORMED endpoint=" + std::string(ip)); continue; }
+                catch (hresult_error const&) { final_doh_failure = "HTTP_CHUNKED_RESPONSE_MALFORMED"; stage(logs, "DOH_STAGE=HTTP_CHUNKED_RESPONSE_MALFORMED endpoint=" + std::string(ip)); continue; }
             }
             std::smatch http_status;
-            if (!std::regex_search(headers, http_status, std::regex("^HTTP/1\\.[01] ([0-9]{3})"))) { stage(logs, "DOH_STAGE=HTTP_STATUS_UNPARSED"); continue; }
+            if (!std::regex_search(headers, http_status, std::regex("^HTTP/1\\.[01] ([0-9]{3})"))) { final_doh_failure = "HTTP_STATUS_UNPARSED"; stage(logs, "DOH_STAGE=HTTP_STATUS_UNPARSED endpoint=" + std::string(ip)); continue; }
             const int status_code = std::stoi(http_status[1].str());
-            if (status_code < 200 || status_code >= 300) { stage(logs, "DOH_STAGE=HTTP_STATUS_FAILED code=" + std::to_string(status_code)); continue; }
+            stage(logs, "DOH_HTTP_RESULT task_id=" + std::to_string(refresh_id) + " host=" + host + " endpoint=" + ip + " status=" + std::to_string(status_code) + " raw_bytes=" + std::to_string(raw.size()) + " body_bytes=" + std::to_string(body.size()) + " elapsed_ms=" + std::to_string(http_elapsed_ms));
+            if (status_code < 200 || status_code >= 300) { final_doh_failure = "HTTP_STATUS_" + std::to_string(status_code); stage(logs, "DOH_STAGE=HTTP_STATUS_FAILED code=" + std::to_string(status_code)); continue; }
+            const auto dns_parse_started = steady_clock::now();
             try
             {
                 auto json = Windows::Data::Json::JsonObject::Parse(to_hstring(body));
-                if (!json.HasKey(L"Status") || json.GetNamedNumber(L"Status", -1) != 0) { stage(logs, "DOH_STAGE=DNS_RESPONSE_ERROR status=" + (json.HasKey(L"Status") ? std::to_string(static_cast<int>(json.GetNamedNumber(L"Status"))) : std::string("missing"))); continue; }
-                if (!json.HasKey(L"Answer")) { stage(logs, "DOH_STAGE=DNS_NO_A_RECORD (valid DNS response, Answer absent)"); continue; }
+                if (!json.HasKey(L"Status") || json.GetNamedNumber(L"Status", -1) != 0) { const auto dns_status = json.HasKey(L"Status") ? std::to_string(static_cast<int>(json.GetNamedNumber(L"Status"))) : std::string("missing"); final_doh_failure = "DNS_STATUS_" + dns_status; stage(logs, "DOH_STAGE=DNS_RESPONSE_ERROR status=" + dns_status + " parse_elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - dns_parse_started).count())); continue; }
+                if (!json.HasKey(L"Answer")) { final_doh_failure = "DNS_ANSWER_MISSING"; stage(logs, "DOH_STAGE=DNS_NO_A_RECORD (valid DNS response, Answer absent) parse_elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - dns_parse_started).count())); continue; }
                 auto answers = json.GetNamedArray(L"Answer");
                 std::vector<std::string> all_a_records;
                 std::vector<std::string> target_ips;
@@ -1270,46 +1316,81 @@ namespace
                     if (std::find(all_a_records.begin(), all_a_records.end(), result) == all_a_records.end()) all_a_records.push_back(result);
                     if (is_cloudflare_ipv4(result) && std::find(target_ips.begin(), target_ips.end(), result) == target_ips.end()) target_ips.push_back(result);
                 }
+                stage(logs, "DOH_DNS_RESULT task_id=" + std::to_string(refresh_id) + " host=" + host + " endpoint=" + ip + " status=0 all_a_records=" + format_ip_list(all_a_records) + " cloudflare_filtered=" + format_ip_list(target_ips) + " parse_elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - dns_parse_started).count()));
                 stage(logs, "DOH_A_RECORDS host=" + host + " all=" + format_ip_list(all_a_records) + "; Cloudflare-filtered=" + format_ip_list(target_ips));
                 if (target_ips.empty())
                 {
+                    final_doh_failure = all_a_records.empty() ? "DNS_NO_IPV4_A_RECORD" : "DNS_NO_ALLOWED_CLOUDFLARE_ADDRESS";
                     stage(logs, all_a_records.empty() ? "DOH_STAGE=DNS_NO_A_RECORD (valid DNS response, no IPv4 A answer)" : "DOH_STAGE=DNS_A_RECORDS_REJECTED (no address in configured Cloudflare CIDRs)");
                     continue;
                 }
                 stage(logs, "TARGET_IP_CACHE_LIST=" + format_ip_list(target_ips) + " source=DoH ECH");
+                stage(logs, "DOH_OVER_ECH_RESULT task_id=" + std::to_string(refresh_id) + " host=" + host + " result=success endpoint=" + ip + " target_ips=" + format_ip_list(target_ips) + " total_elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - doh_started).count()));
                 return target_ips;
             }
-            catch (hresult_error const&) { stage(logs, "DOH_STAGE=JSON_PARSE_OR_SCHEMA_FAILED"); continue; }
+            catch (hresult_error const&) { final_doh_failure = "DNS_JSON_PARSE_OR_SCHEMA"; stage(logs, "DOH_STAGE=JSON_PARSE_OR_SCHEMA_FAILED parse_elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - dns_parse_started).count())); continue; }
         }
-        stage(logs, "DOH_OVER_ECH_FAILED: all bootstrap endpoints exhausted; see per-stage failure records"); return {};
+        stage(logs, "DOH_OVER_ECH_FAILED: all bootstrap endpoints exhausted; see per-stage failure records");
+        stage(logs, "DOH_OVER_ECH_RESULT task_id=" + std::to_string(refresh_id) + " host=" + host + " result=failed final_stage=" + final_doh_failure + " endpoints_attempted=" + std::to_string(endpoint_attempt) + " total_elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - doh_started).count()));
+        return {};
     }
-    RefreshResult perform_target_refresh(std::string const& host, std::string const& config)
+    RefreshResult perform_target_refresh(std::string const& host, std::string const& config, uint64_t refresh_id, Windows::Data::Json::JsonArray const& logs)
     {
         RefreshResult result;
-        Windows::Data::Json::JsonArray logs;
+        result.refresh_id = refresh_id;
+        const auto refresh_started = steady_clock::now();
+        stage(logs, "TARGET_IP_REFRESH_TASK id=" + std::to_string(refresh_id) + " host=" + host + " phase=START");
         WSADATA wsa{};
         const int startup = WSAStartup(MAKEWORD(2, 2), &wsa);
-        if (startup != 0) { result.error = "WSAStartup failed rc=" + std::to_string(startup); return result; }
-        SSL_CTX* ctx = nullptr;
-        try
+        if (startup != 0)
         {
-            ctx = make_context(logs);
-            if (!ctx) result.error = "OpenSSL trust store unavailable for DoH refresh";
-            else
+            result.error = "WSAStartup failed rc=" + std::to_string(startup);
+            stage(logs, "TARGET_IP_REFRESH_TASK id=" + std::to_string(refresh_id) + " host=" + host + " phase=SOCKET_STARTUP result=failed rc=" + std::to_string(startup));
+        }
+        else
+        {
+            SSL_CTX* ctx = nullptr;
+            try
             {
-                auto bootstrap_ips = discover_cloudflare_ips(logs);
-                result.ips = query_doh(ctx, config, host, bootstrap_ips, logs, &result.ech_config_rejected);
-                result.success = !result.ips.empty();
-                if (!result.success) result.error = "DoH over ECH returned no valid target addresses";
-                else update_target_cache(host, result.ips, logs);
+                ctx = make_context(logs);
+                if (!ctx) result.error = "OpenSSL trust store unavailable for DoH refresh";
+                else
+                {
+                    const auto bootstrap_started = steady_clock::now();
+                    auto bootstrap_ips = discover_cloudflare_ips(logs);
+                    stage(logs, "TARGET_IP_REFRESH_TASK id=" + std::to_string(refresh_id) + " host=" + host + " phase=BOOTSTRAP_DISCOVERY candidates=" + format_ip_list(bootstrap_ips) + " elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - bootstrap_started).count()));
+                    result.ips = query_doh(ctx, config, host, bootstrap_ips, logs, &result.ech_config_rejected, &result.ech_config_rejection_reason, refresh_id);
+                    result.success = !result.ips.empty();
+                    if (!result.success) result.error = "DoH over ECH returned no valid target addresses";
+                    else update_target_cache(host, result.ips, logs);
+                }
+            }
+            catch (hresult_error const& e) { result.error = utf8(e.message()); stage(logs, "TARGET_IP_REFRESH_TASK id=" + std::to_string(refresh_id) + " host=" + host + " exception=hresult_error message=" + escape_diagnostic(result.error)); }
+            catch (std::exception const& e) { result.error = e.what(); stage(logs, "TARGET_IP_REFRESH_TASK id=" + std::to_string(refresh_id) + " host=" + host + " exception=std::exception message=" + escape_diagnostic(result.error)); }
+            catch (...) { result.error = "unknown DoH refresh exception"; stage(logs, "TARGET_IP_REFRESH_TASK id=" + std::to_string(refresh_id) + " host=" + host + " exception=unknown"); }
+            if (ctx) SSL_CTX_free(ctx);
+            WSACleanup();
+        }
+        stage(logs, "TARGET_IP_REFRESH_TASK id=" + std::to_string(refresh_id) + " host=" + host + " phase=COMPLETE result=" + (result.success ? std::string("success") : std::string("failed")) + " final_stage=" + (result.success ? std::string("COMPLETE") : (result.ech_config_rejected ? std::string("ECH_NEGOTIATION_REJECTED") : std::string("DOH_RESOLUTION"))) + " target_ips=" + format_ip_list(result.ips) + " error=" + escape_diagnostic(result.error) + " elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - refresh_started).count()));
+        return result;
+    }
+    void capture_refresh_diagnostics(RefreshResult& result, Windows::Data::Json::JsonArray const& logs, std::string const& host, bool emit_to_debug_output)
+    {
+        result.diagnostics.clear();
+        for (auto const& entry : logs)
+        {
+            const auto line = "TARGET_IP_REFRESH_TASK id=" + std::to_string(result.refresh_id) + " host=" + host + " " + utf8(entry.GetString());
+            result.diagnostics.push_back(line);
+            if (emit_to_debug_output)
+            {
+                const auto debug_line = "[Bangumi.ECH.Refresh] " + line + "\r\n";
+                OutputDebugStringA(debug_line.c_str());
             }
         }
-        catch (hresult_error const& e) { result.error = utf8(e.message()); }
-        catch (std::exception const& e) { result.error = e.what(); }
-        catch (...) { result.error = "unknown DoH refresh exception"; }
-        if (ctx) SSL_CTX_free(ctx);
-        WSACleanup();
-        return result;
+    }
+    void append_refresh_diagnostics(Windows::Data::Json::JsonArray const& logs, RefreshResult const& result)
+    {
+        for (auto const& line : result.diagnostics) stage(logs, line);
     }
     void target_refresh_worker_loop()
     {
@@ -1331,9 +1412,14 @@ namespace
                 refresh_queue.pop();
             }
             RefreshResult result;
-            try { result = perform_target_refresh(job.host, job.config); }
-            catch (std::exception const& e) { result.error = e.what(); }
-            catch (...) { result.error = "unknown refresh worker exception"; }
+            result.refresh_id = job.refresh_id;
+            Windows::Data::Json::JsonArray logs;
+            try { result = perform_target_refresh(job.host, job.config, job.refresh_id, logs); }
+            catch (hresult_error const& e) { result.error = utf8(e.message()); stage(logs, "TARGET_IP_REFRESH_TASK id=" + std::to_string(job.refresh_id) + " host=" + job.host + " phase=WORKER_EXCEPTION type=hresult_error message=" + escape_diagnostic(result.error)); }
+            catch (std::exception const& e) { result.error = e.what(); stage(logs, "TARGET_IP_REFRESH_TASK id=" + std::to_string(job.refresh_id) + " host=" + job.host + " phase=WORKER_EXCEPTION type=std::exception message=" + escape_diagnostic(result.error)); }
+            catch (...) { result.error = "unknown refresh worker exception"; stage(logs, "TARGET_IP_REFRESH_TASK id=" + std::to_string(job.refresh_id) + " host=" + job.host + " phase=WORKER_EXCEPTION type=unknown"); }
+            result.refresh_id = job.refresh_id;
+            capture_refresh_diagnostics(result, logs, job.host, job.background);
             {
                 std::lock_guard<std::mutex> lock(refresh_mutex);
                 if (result.success)
@@ -1349,6 +1435,7 @@ namespace
                     refresh_backoff_until[job.host] = steady_clock::now() + target_refresh_backoff[index];
                 }
                 active_refreshes.erase(job.host);
+                active_refresh_ids.erase(job.host);
             }
             try { job.promise->set_value(result); } catch (...) {}
         }
@@ -1362,13 +1449,14 @@ namespace
             if (refresh_worker.joinable()) refresh_worker.join();
         }
     } target_refresh_worker_shutdown;
-    std::shared_future<RefreshResult> schedule_target_refresh(std::string const& host, std::string const& config, bool force, Windows::Data::Json::JsonArray const& logs)
+    std::shared_future<RefreshResult> schedule_target_refresh(std::string const& host, std::string const& config, bool force, Windows::Data::Json::JsonArray const& logs, bool background = false)
     {
         std::lock_guard<std::mutex> lock(refresh_mutex);
         auto active = active_refreshes.find(host);
         if (active != active_refreshes.end())
         {
-            stage(logs, "TARGET_IP_REFRESH_JOINED host=" + host);
+            const auto id = active_refresh_ids.count(host) ? active_refresh_ids[host] : 0;
+            stage(logs, "TARGET_IP_REFRESH_JOINED host=" + host + " task_id=" + std::to_string(id));
             return active->second;
         }
         const auto backoff = refresh_backoff_until.find(host);
@@ -1377,10 +1465,12 @@ namespace
             stage(logs, "TARGET_IP_REFRESH_BACKOFF host=" + host + " remaining_ms=" + std::to_string(duration_cast<milliseconds>(backoff->second - steady_clock::now()).count()));
             return {};
         }
+        const auto refresh_id = next_refresh_id.fetch_add(1);
         auto promise = std::make_shared<std::promise<RefreshResult>>();
         auto future = promise->get_future().share();
         active_refreshes.emplace(host, future);
-        refresh_queue.push(RefreshJob{ host, config, promise });
+        active_refresh_ids[host] = refresh_id;
+        refresh_queue.push(RefreshJob{ host, config, promise, refresh_id, background });
         if (!refresh_worker_started)
         {
             refresh_worker_stopping = false;
@@ -1388,12 +1478,17 @@ namespace
             catch (std::exception const& e)
             {
                 active_refreshes.erase(host);
-                try { promise->set_value(RefreshResult{ false, false, {}, std::string("worker creation failed: ") + e.what() }); } catch (...) {}
-                stage(logs, "TARGET_IP_REFRESH_FAILED reason=worker_creation_failed");
+                active_refresh_ids.erase(host);
+                RefreshResult failed;
+                failed.error = std::string("worker creation failed: ") + e.what();
+                failed.refresh_id = refresh_id;
+                failed.diagnostics.push_back("TARGET_IP_REFRESH_TASK id=" + std::to_string(refresh_id) + " host=" + host + " phase=WORKER_START result=failed error=" + escape_diagnostic(failed.error));
+                try { promise->set_value(std::move(failed)); } catch (...) {}
+                stage(logs, "TARGET_IP_REFRESH_TASK id=" + std::to_string(refresh_id) + " host=" + host + " phase=WORKER_START result=failed error=" + escape_diagnostic(std::string(e.what())));
                 return future;
             }
         }
-        stage(logs, "TARGET_IP_REFRESH_SCHEDULED host=" + host + (force ? " mode=foreground" : " mode=background"));
+        stage(logs, "TARGET_IP_REFRESH_SCHEDULED host=" + host + " task_id=" + std::to_string(refresh_id) + (background ? " mode=background" : " mode=foreground"));
         refresh_cv.notify_one();
         return future;
     }
@@ -1409,20 +1504,24 @@ namespace
         stage(logs, "TARGET_IP_REFRESH_WAIT=TIMEOUT");
         return false;
     }
-    std::vector<std::string> resolve_target_ips(std::string const& host, std::string const& config, HANDLE cancel_event, Windows::Data::Json::JsonArray const& logs, TargetCacheLookup& lookup)
+    std::vector<std::string> resolve_target_ips(std::string const& host, std::string const& config, HANDLE cancel_event, Windows::Data::Json::JsonArray const& logs, TargetCacheLookup& lookup, bool force_refresh = false)
     {
         lookup = lookup_target_cache(host, logs);
         if (lookup.state == TargetCacheState::Fresh) return lookup.ips;
-        auto future = schedule_target_refresh(lower_ascii(host), config, false, logs);
-        if (lookup.state == TargetCacheState::Stale)
+        if (force_refresh) stage(logs, "TARGET_IP_REFRESH_FORCE=true reason=ECH_CONFIG_REFRESH_RETRY");
+        auto future = schedule_target_refresh(lower_ascii(host), config, force_refresh, logs, lookup.state == TargetCacheState::Stale && !force_refresh);
+        if (lookup.state == TargetCacheState::Stale && !force_refresh)
         {
             (void)future;
             stage(logs, "TARGET_IP_REFRESH=background; stale addresses remain eligible");
             return lookup.ips;
         }
         RefreshResult result;
-        if (wait_target_refresh(future, cancel_event, logs, result)) return result.ips;
+        const bool refresh_succeeded = wait_target_refresh(future, cancel_event, logs, result);
+        append_refresh_diagnostics(logs, result);
+        if (refresh_succeeded) return result.ips;
         lookup.ech_config_rejected = result.ech_config_rejected;
+        lookup.ech_config_rejection_reason = result.ech_config_rejection_reason;
         if (future.valid()) stage(logs, "TARGET_IP_REFRESH=failed reason=" + result.error);
         else stage(logs, "TARGET_IP_REFRESH=unavailable; no valid cache fallback");
         return {};
@@ -1431,6 +1530,7 @@ namespace
     {
         Windows::Data::Json::JsonArray logs;
         const auto started = steady_clock::now();
+        const auto ech_rejection_refresh_generation_at_request = ech_rejection_refresh_generation.load();
         std::string failure_phase = "REQUEST_SETUP";
         std::string target_ip;
         try
@@ -1475,21 +1575,83 @@ namespace
             std::vector<std::string> target_ips;
             std::vector<std::string> bootstrap_ips;
             TargetCacheLookup target_cache_lookup;
+            bool ech_config_refresh_retry_used = false;
+            std::string ech_config_rejection_reason;
+            uint64_t ech_config_generation_at_request = 0;
+            auto force_refresh_ech_config = [&](std::string const& trigger_reason) -> bool
+            {
+                if (ech_config_refresh_retry_used)
+                {
+                    stage(logs, "ECH_CONFIG_REFRESH_RETRY=SKIPPED reason=already_used trigger_reason=" + (trigger_reason.empty() ? std::string("unknown") : trigger_reason));
+                    return false;
+                }
+                ech_config_refresh_retry_used = true;
+                std::unique_lock<std::mutex> refresh_lock(ech_rejection_refresh_mutex);
+                std::string latest_config;
+                uint64_t latest_generation = 0;
+                {
+                    std::lock_guard<std::mutex> cache_lock(cache_mutex);
+                    latest_config = cached_ech_config;
+                    latest_generation = ech_config_generation;
+                }
+                const auto previous_config = ech_config;
+                const auto reason = trigger_reason.empty() ? std::string("confirmed_ech_rejection") : trigger_reason;
+                stage(logs, "ECH_CONFIG_REFRESH_TRIGGER reason=" + reason + " host=" + parts.host);
+                if (ech_rejection_refresh_generation.load() > ech_rejection_refresh_generation_at_request)
+                {
+                    if (latest_generation > ech_config_generation_at_request && !latest_config.empty())
+                    {
+                        ech_config = std::move(latest_config);
+                        stage(logs, "ECH_CONFIG_REFRESH_FETCH result=success bytes=" + std::to_string(ech_config.size()) + " same_as_previous=" + (ech_config == previous_config ? "true" : "false") + " joined_concurrent_refresh=true");
+                        stage(logs, "ECH_CONFIG_REFRESH_RETRY=READY source=concurrent_refresh");
+                        return true;
+                    }
+                    stage(logs, "ECH_CONFIG_REFRESH_FETCH result=failed same_as_previous=true joined_concurrent_refresh=true");
+                    stage(logs, "ECH_CONFIG_REFRESH_RETRY_RESULT result=failed stage=concurrent_refresh");
+                    return false;
+                }
+                if (latest_generation > ech_config_generation_at_request && !latest_config.empty())
+                {
+                    ech_config = std::move(latest_config);
+                    stage(logs, "ECH_CONFIG_REFRESH_FETCH result=success bytes=" + std::to_string(ech_config.size()) + " same_as_previous=" + (ech_config == previous_config ? "true" : "false") + " joined_concurrent_refresh=true");
+                    stage(logs, "ECH_CONFIG_REFRESH_RETRY=READY source=concurrent_refresh");
+                    return true;
+                }
+                ech_rejection_refresh_generation.fetch_add(1);
+                stage(logs, "ECH_CONFIG_REFRESH_RETRY=START trigger_reason=" + reason);
+                invalidate_ech_cache(logs);
+                failure_phase = "ECH_CONFIG_REFRESH_RETRY";
+                ech_config = bootstrap_ech_config(ctx, bootstrap_ips, logs);
+                const bool fetched = !ech_config.empty();
+                stage(logs, "ECH_CONFIG_REFRESH_FETCH result=" + std::string(fetched ? "success" : "failed") + " bytes=" + std::to_string(ech_config.size()) + " same_as_previous=" + (ech_config == previous_config ? "true" : "false"));
+                if (!fetched) stage(logs, "ECH_CONFIG_REFRESH_RETRY_RESULT result=failed stage=CONFIG_FETCH");
+                return fetched;
+            };
             {
                 failure_phase = "ECH_CONFIG_FETCH";
                 stage(logs, "ECH_CONFIG_FETCH=START");
+                uint64_t generation_before_fetch = 0;
+                { std::lock_guard<std::mutex> cache_lock(cache_mutex); generation_before_fetch = ech_config_generation; }
                 ech_config = bootstrap_ech_config(ctx, bootstrap_ips, logs);
+                {
+                    std::lock_guard<std::mutex> cache_lock(cache_mutex);
+                    if (ech_config_generation > generation_before_fetch && !cached_ech_config.empty()) ech_config = cached_ech_config;
+                    ech_config_generation_at_request = ech_config_generation;
+                }
                 if (ech_config.empty()) { SSL_CTX_free(ctx); WSACleanup(); throw hresult_error(E_FAIL, L"ECH retry config unavailable"); }
                 stage(logs, "ECH_CONFIG_FETCH=OK bytes=" + std::to_string(ech_config.size()));
                 failure_phase = "TARGET_IP_RESOLUTION";
                 target_ips = resolve_target_ips(parts.host, ech_config, cancel_event, logs, target_cache_lookup);
                 if (target_ips.empty() && target_cache_lookup.ech_config_rejected)
                 {
-                    invalidate_ech_cache(logs);
-                    stage(logs, "ECH_CONFIG_REFRESH_RETRY=START after_doh_rejection");
-                    failure_phase = "ECH_CONFIG_REFRESH_RETRY";
-                    ech_config = bootstrap_ech_config(ctx, bootstrap_ips, logs);
-                    if (!ech_config.empty()) target_ips = resolve_target_ips(parts.host, ech_config, cancel_event, logs, target_cache_lookup);
+                    ech_config_rejection_reason = target_cache_lookup.ech_config_rejection_reason;
+                    if (force_refresh_ech_config(ech_config_rejection_reason))
+                    {
+                        target_cache_lookup = {};
+                        target_ips = resolve_target_ips(parts.host, ech_config, cancel_event, logs, target_cache_lookup, true);
+                        stage(logs, "ECH_CONFIG_REFRESH_RETRY_RESULT source=DOH result=" + std::string(target_ips.empty() ? "failed" : "success"));
+                    }
+                    else stage(logs, "ECH_CONFIG_REFRESH_RETRY_RESULT source=DOH result=failed reason=config_refresh_unavailable_or_already_used");
                     if (target_ips.empty() && target_cache_lookup.ech_config_rejected) invalidate_ech_cache(logs);
                 }
                 if (target_ips.empty()) { SSL_CTX_free(ctx); WSACleanup(); throw hresult_error(E_FAIL, L"DoH over ECH could not resolve target"); }
@@ -1502,16 +1664,12 @@ namespace
                 if (config_round != 0)
                 {
                     if (!ech_config_rejected) break;
-                    invalidate_ech_cache(logs);
-                    stage(logs, "ECH_CONFIG_REFRESH_RETRY=START");
-                    failure_phase = "ECH_CONFIG_REFRESH_RETRY";
-                    ech_config = bootstrap_ech_config(ctx, bootstrap_ips, logs);
-                    if (ech_config.empty()) { stage(logs, "ECH_CONFIG_REFRESH_RETRY=FAILED"); break; }
+                    if (!force_refresh_ech_config(ech_config_rejection_reason)) break;
                     target_cache_lookup = {};
-                    target_ips = resolve_target_ips(parts.host, ech_config, cancel_event, logs, target_cache_lookup);
-                    if (target_ips.empty()) { ech_config_rejected = target_cache_lookup.ech_config_rejected; stage(logs, "ECH_CONFIG_REFRESH_RETRY=DOH_RESOLUTION_FAILED"); break; }
+                    target_ips = resolve_target_ips(parts.host, ech_config, cancel_event, logs, target_cache_lookup, true);
+                    if (target_ips.empty()) { ech_config_rejected = target_cache_lookup.ech_config_rejected; ech_config_rejection_reason = target_cache_lookup.ech_config_rejection_reason; stage(logs, "ECH_CONFIG_REFRESH_RETRY_RESULT source=TARGET_HANDSHAKE result=failed stage=DOH_RESOLUTION"); break; }
                     ech_config_rejected = false;
-                    stage(logs, "ECH_CONFIG_REFRESH_RETRY=READY");
+                    stage(logs, "ECH_CONFIG_REFRESH_RETRY=READY source=TARGET_HANDSHAKE");
                 }
                 for (unsigned target_round = 0; target_round < 2 && !ssl; ++target_round)
                 {
@@ -1539,7 +1697,12 @@ namespace
                     ssl = handshake(ctx, sock, parts.host, ech_config, enable_ech, logs, &handshake_failure, "FINAL_TARGET");
                     if (!ssl)
                     {
-                        if (handshake_failure == "ECH_NEGOTIATION_FAILED") ech_config_rejected = true;
+                        if (is_ech_config_rejection(handshake_failure))
+                        {
+                            ech_config_rejected = true;
+                            ech_config_rejection_reason = handshake_failure;
+                            stage(logs, "ECH_CONFIG_REFRESH_TRIGGER source=TARGET_HANDSHAKE reason=" + handshake_failure + " host=" + parts.host);
+                        }
                         stage(logs, "TARGET_CONNECT_ATTEMPT_FAILED address=" + address + " phase=" + handshake_failure + " elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - attempt_started).count()));
                         record_ip_tcp_result("TARGET_ECH", parts.host, parts.port, address, true, race.elapsed_ms, false);
                         closesocket(sock); sock = INVALID_SOCKET; active_socket->store(INVALID_SOCKET);
@@ -1548,6 +1711,7 @@ namespace
                     }
                     record_ip_tcp_result("TARGET_ECH", parts.host, parts.port, address, true, race.elapsed_ms, true);
                     target_ip = address;
+                    if (config_round != 0) stage(logs, "ECH_CONFIG_REFRESH_RETRY_RESULT source=TARGET_HANDSHAKE result=success");
                     stage(logs, "TARGET_CONNECT_ATTEMPT_OK address=" + address + " elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - attempt_started).count()));
                     break;
                 }
@@ -1556,7 +1720,9 @@ namespace
                 stage(logs, "STALE_TARGET_IPS_FAILED; waiting once for refreshed DoH addresses");
                 auto refresh = schedule_target_refresh(lower_ascii(parts.host), ech_config, true, logs);
                 RefreshResult refreshed;
-                if (wait_target_refresh(refresh, cancel_event, logs, refreshed) && !refreshed.ips.empty())
+                const bool refresh_succeeded = wait_target_refresh(refresh, cancel_event, logs, refreshed);
+                append_refresh_diagnostics(logs, refreshed);
+                if (refresh_succeeded && !refreshed.ips.empty())
                 {
                     target_ips = std::move(refreshed.ips);
                     stage(logs, "STALE_TARGET_RETRY=using refreshed addresses " + format_ip_list(target_ips));
@@ -1564,6 +1730,8 @@ namespace
                 else { stage(logs, "STALE_TARGET_RETRY=refresh unavailable or failed"); break; }
                 }
             }
+            if (ech_config_refresh_retry_used)
+                stage(logs, "ECH_CONFIG_REFRESH_RETRY_RESULT result=" + std::string(ssl ? "success" : "failed") + " stage=TARGET_CONNECTION retry_count=1");
             if (!ssl)
             {
                 if (ech_config_rejected) invalidate_ech_cache(logs);
