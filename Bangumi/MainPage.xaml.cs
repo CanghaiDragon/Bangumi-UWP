@@ -325,7 +325,8 @@ namespace Bangumi
                 Method = method,
                 Headers = headers,
                 Body = body,
-                Timeout = TimeSpan.FromSeconds(30)
+                Timeout = TimeSpan.FromSeconds(30),
+                Category = NetworkRequestCategory.Api
             });
             return new ApiTransportResponse
             {

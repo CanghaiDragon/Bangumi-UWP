@@ -20,6 +20,12 @@ namespace Bangumi.Networking
         Ech = 1
     }
 
+    public enum NetworkRequestCategory
+    {
+        Api = 0,
+        Image = 1
+    }
+
     public sealed class NetworkRequest
     {
         public Uri Uri { get; set; }
@@ -28,6 +34,7 @@ namespace Bangumi.Networking
         public byte[] Body { get; set; }
         public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
         public NetworkTransportMode Mode { get; set; } = NetworkTransportMode.System;
+        public NetworkRequestCategory Category { get; set; } = NetworkRequestCategory.Api;
     }
 
     public sealed class NetworkResponse
@@ -143,7 +150,8 @@ namespace Bangumi.Networking
                 Uri = uri,
                 Method = "GET",
                 Headers = new Dictionary<string, string> { ["Accept"] = "image/*" },
-                Timeout = TimeSpan.FromSeconds(30)
+                Timeout = TimeSpan.FromSeconds(30),
+                Category = NetworkRequestCategory.Image
             }, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 throw new InvalidOperationException($"Image request failed with HTTP {response.StatusCode}.");
@@ -221,7 +229,8 @@ namespace Bangumi.Networking
     /// <summary>Thin x64 native ECH transport facade.</summary>
     public sealed class EchNetworkTransport : INetworkTransport
     {
-        private static readonly SemaphoreSlim EchRequestSlots = new SemaphoreSlim(6, 6);
+        private static readonly SemaphoreSlim ApiRequestSlots = new SemaphoreSlim(2, 2);
+        private static readonly SemaphoreSlim ImageRequestSlots = new SemaphoreSlim(4, 4);
 
         private static byte[] BufferToBytes(IBuffer buffer)
         {
@@ -239,31 +248,47 @@ namespace Bangumi.Networking
 
             if (request.Mode == NetworkTransportMode.System) return await new SystemNetworkTransport().SendAsync(request, cancellationToken).ConfigureAwait(false);
             var totalTimer = Stopwatch.StartNew();
+            var diagnosticId = Guid.NewGuid().ToString("N").Substring(0, 8);
+            var category = request.Category == NetworkRequestCategory.Image ? "image" : "api";
+            var slots = request.Category == NetworkRequestCategory.Image ? ImageRequestSlots : ApiRequestSlots;
+            var slotLimit = request.Category == NetworkRequestCategory.Image ? 4 : 2;
+            Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] START category={category} {request.Method} {request.Uri.GetLeftPart(UriPartial.Path)}");
             var queueTimeout = request.Timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(30) : request.Timeout;
             if (queueTimeout > TimeSpan.FromSeconds(300)) queueTimeout = TimeSpan.FromSeconds(300);
+            var queueTimer = Stopwatch.StartNew();
             using (var queueCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
                 queueCancellation.CancelAfter(queueTimeout);
                 try
                 {
-                    await EchRequestSlots.WaitAsync(queueCancellation.Token).ConfigureAwait(false);
+                    await slots.WaitAsync(queueCancellation.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
+                    Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] QUEUE_WAIT_FAILED category={category} wait_ms={queueTimer.ElapsedMilliseconds} reason=timeout");
                     throw new TimeoutException("ECH request timed out while waiting for a transport slot.");
                 }
+                catch (OperationCanceledException)
+                {
+                    Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] QUEUE_WAIT_FAILED category={category} wait_ms={queueTimer.ElapsedMilliseconds} reason=caller_canceled");
+                    throw;
+                }
             }
+            queueTimer.Stop();
+            var slotTimer = Stopwatch.StartNew();
+            Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] QUEUE_WAIT_MS={queueTimer.ElapsedMilliseconds} category={category} slot_limit={slotLimit}");
             try
             {
-                return await SendEchCoreAsync(request, cancellationToken, totalTimer).ConfigureAwait(false);
+                return await SendEchCoreAsync(request, cancellationToken, totalTimer, diagnosticId).ConfigureAwait(false);
             }
             finally
             {
-                EchRequestSlots.Release();
+                Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] SLOT_HELD_ELAPSED_MS={slotTimer.ElapsedMilliseconds} category={category}");
+                slots.Release();
             }
         }
 
-        private async Task<NetworkResponse> SendEchCoreAsync(NetworkRequest request, CancellationToken cancellationToken, Stopwatch totalTimer)
+        private async Task<NetworkResponse> SendEchCoreAsync(NetworkRequest request, CancellationToken cancellationToken, Stopwatch totalTimer, string diagnosticId)
         {
             var headers = new JsonObject();
             foreach (var pair in request.Headers ?? new Dictionary<string, string>())
@@ -275,8 +300,6 @@ namespace Bangumi.Networking
             var timeoutTicks = timeout.Ticks;
             if (timeoutTicks > TimeSpan.FromSeconds(300).Ticks) timeoutTicks = TimeSpan.FromSeconds(300).Ticks;
 
-            var diagnosticId = Guid.NewGuid().ToString("N").Substring(0, 8);
-            Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] START {request.Method} {request.Uri.GetLeftPart(UriPartial.Path)}");
             var native = new Bangumi.Network.Native.EchHttpClient();
             var requestMethod = request.Method ?? "GET";
             var excludedIp = string.Empty;
