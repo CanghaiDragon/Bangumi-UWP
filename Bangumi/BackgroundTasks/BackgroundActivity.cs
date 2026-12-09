@@ -66,7 +66,14 @@ namespace Bangumi.BackgroundTasks
                     ApplicationData.Current.LocalFolder.Path,
                     ApplicationData.Current.LocalCacheFolder.Path,
                     EncryptionHelper.EncryptionAsync,
-                    EncryptionHelper.DecryptionAsync);
+                    EncryptionHelper.DecryptionAsync,
+#if BANGUMI_ECH_X64
+                    Bangumi.MainPage.SendBangumiApiWithSelectedTransportAsync,
+                    () => SettingHelper.UseEchForBangumiNetwork);
+#else
+                    null,
+                    null);
+#endif
 
                 await BangumiApi.BgmOAuth.CheckToken();
 

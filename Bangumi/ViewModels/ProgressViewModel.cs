@@ -16,7 +16,6 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.UI.Xaml.Controls;
@@ -287,7 +286,7 @@ namespace Bangumi.ViewModels
                     .ThenBy(p => p.EpColor)
                     .ThenBy(p => p.WatchedEpsCount == 0)
                     //.ThenBy(p => p.AirEpsCount - p.WatchedEpsCount) //尝试不依靠已放送章节数与已观看章节数之差排序
-                    .ThenBy(p => p.Eps?.LastOrDefault(ep => ep.Type == EpisodeType.本篇 && !Regex.IsMatch(ep.Status, "(NA)"))?.AirDate)
+                    .ThenBy(p => p.Eps?.LastOrDefault(ep => ep.Type == EpisodeType.本篇 && !string.Equals(ep.Status, "NA", StringComparison.OrdinalIgnoreCase))?.AirDate)
                     .ThenBy(p => p.AirTime);
             }
             return watchingStatuses.OrderByDescending(w => w.LastTouch);
@@ -350,7 +349,9 @@ namespace Bangumi.ViewModels
             }
         }
 
-        public int AirEpsCount => Eps?.Count(ep => ep.Type == EpisodeType.本篇 && Regex.IsMatch(ep.Status, "(Air|Today)")) ?? -1;
+        public int AirEpsCount => Eps?.Count(ep => ep.Type == EpisodeType.本篇 &&
+            (string.Equals(ep.Status, "Air", StringComparison.OrdinalIgnoreCase)
+             || string.Equals(ep.Status, "Today", StringComparison.OrdinalIgnoreCase))) ?? -1;
         public int WatchedEpsCount => Eps?.Count(ep => ep.Type == EpisodeType.本篇 && ep.EpStatus != EpStatusType.remove) ?? -1;
         public string WatchedAndAirEpsCountDesc
         {
@@ -459,7 +460,7 @@ namespace Bangumi.ViewModels
                 return;
             }
             // 获取最后一集放送日期
-            if (Eps.LastOrDefault(ep => ep.Type == EpisodeType.本篇 && !Regex.IsMatch(ep.Status, "(NA)"))?.AirDate is DateTime last)
+            if (Eps.LastOrDefault(ep => ep.Type == EpisodeType.本篇 && !string.Equals(ep.Status, "NA", StringComparison.OrdinalIgnoreCase))?.AirDate is DateTime last)
             {
                 if (SettingHelper.UseBangumiDataAirTime
                     && BangumiData.GetAirTimeByBangumiId(SubjectId.ToString(), last)?.ToLocalTime() is DateTimeOffset date)
@@ -474,7 +475,7 @@ namespace Bangumi.ViewModels
                 }
             }
             // 尚未放送
-            else if (Eps.FirstOrDefault(ep => ep.Type == EpisodeType.本篇 && Regex.IsMatch(ep.Status, "(NA)"))?.AirDate is DateTime first)
+            else if (Eps.FirstOrDefault(ep => ep.Type == EpisodeType.本篇 && string.Equals(ep.Status, "NA", StringComparison.OrdinalIgnoreCase))?.AirDate is DateTime first)
             {
                 var dateFormat = "yyyy-MM-dd";
                 AirTime = first.ToString(dateFormat);

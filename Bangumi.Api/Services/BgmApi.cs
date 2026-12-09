@@ -7,7 +7,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
-using System.Text.RegularExpressions;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace Bangumi.Api.Services
@@ -15,13 +17,23 @@ namespace Bangumi.Api.Services
     public class BgmApi : IBgmApi
     {
         private const string HOST = "https://api.bgm.tv";
+        private const string PRIVATE_API_HOST = "https://next.bgm.tv";
+        private static readonly JsonSerializerOptions ReadOnlyApiJsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
         private readonly IBgmCache _bgmCache;
         private readonly IBgmOAuth _bgmOAuth;
+        private Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> _apiTransportOverride;
+        private Func<bool> _useEchForApi;
 
-        public BgmApi(IBgmCache bgmCache, IBgmOAuth bgmOAuth)
+        public BgmApi(
+            IBgmCache bgmCache,
+            IBgmOAuth bgmOAuth,
+            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> apiTransportOverride = null,
+            Func<bool> useEchForApi = null)
         {
             _bgmCache = bgmCache ?? throw new ArgumentNullException(nameof(bgmCache));
             _bgmOAuth = bgmOAuth ?? throw new ArgumentNullException(nameof(bgmOAuth));
+            _apiTransportOverride = apiTransportOverride;
+            _useEchForApi = useEchForApi;
 
             FlurlHttp
                 .ConfigureClientForUrl(HOST)
@@ -45,6 +57,124 @@ namespace Bangumi.Api.Services
                 });
         }
 
+        private sealed class V0Subject
+        {
+            [System.Text.Json.Serialization.JsonPropertyName("id")] public int Id { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("type")] public SubjectType Type { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("name")] public string Name { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("name_cn")] public string NameCn { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("summary")] public string Summary { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("date")] public string Date { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("images")] public Images Images { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("eps")] public int? Eps { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("volumes")] public int? Volumes { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("rating")] public Rating Rating { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("collection")] public SubjectCollection Collection { get; set; }
+        }
+
+        private sealed class V0Paged<T>
+        {
+            [System.Text.Json.Serialization.JsonPropertyName("total")] public int Total { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("data")] public List<T> Data { get; set; }
+        }
+
+        private sealed class V0RelatedPerson
+        {
+            [System.Text.Json.Serialization.JsonPropertyName("id")] public int Id { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("name")] public string Name { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("career")] public List<string> Career { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("images")] public Images Images { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("relation")] public string Relation { get; set; }
+        }
+
+        private sealed class V0RelatedCharacter
+        {
+            [System.Text.Json.Serialization.JsonPropertyName("id")] public int Id { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("name")] public string Name { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("images")] public Images Images { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("relation")] public string Relation { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("actors")] public List<V0Person> Actors { get; set; }
+        }
+
+        private sealed class V0Person
+        {
+            [System.Text.Json.Serialization.JsonPropertyName("id")] public int Id { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("name")] public string Name { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("images")] public Images Images { get; set; }
+        }
+
+        internal void ConfigureApiTransport(
+            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> apiTransportOverride,
+            Func<bool> useEchForApi)
+        {
+            _apiTransportOverride = apiTransportOverride ?? throw new ArgumentNullException(nameof(apiTransportOverride));
+            _useEchForApi = useEchForApi ?? throw new ArgumentNullException(nameof(useEchForApi));
+        }
+
+        private bool UseEchForApi => _apiTransportOverride != null && _useEchForApi != null && _useEchForApi();
+
+        private async Task<ApiTransportResponse> SendEchApiAsync(
+            Uri uri,
+            string method,
+            IDictionary<string, string> additionalHeaders = null,
+            byte[] body = null)
+        {
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["User-Agent"] = "Bangumi UWP",
+                ["Cookie"] = $"chii_searchDateLine={DateTime.Now.ToString()}"
+            };
+            if (_bgmOAuth.IsLogin)
+            {
+                headers["Authorization"] = $"Bearer {_bgmOAuth.MyToken.Token}";
+            }
+            if (additionalHeaders != null)
+            {
+                foreach (var header in additionalHeaders)
+                {
+                    headers[header.Key] = header.Value;
+                }
+            }
+
+            var response = await _apiTransportOverride(uri, method, headers, body);
+            if (response == null)
+            {
+                throw new InvalidOperationException("The selected API transport returned no response.");
+            }
+            if (response.StatusCode == (int)HttpStatusCode.Unauthorized)
+            {
+                await _bgmOAuth.CheckToken();
+                throw new BgmTokenRefreshedException("Token refreshed.");
+            }
+            if (response.StatusCode < 200 || response.StatusCode > 299)
+            {
+                var errorBody = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+                throw new HttpRequestException($"Bangumi API request failed with HTTP {response.StatusCode}: {errorBody}");
+            }
+            return response;
+        }
+
+        private static async Task<byte[]> EncodeFormAsync(IEnumerable<KeyValuePair<string, string>> fields)
+        {
+            var normalizedFields = fields.Select(field => new KeyValuePair<string, string>(field.Key, field.Value ?? string.Empty));
+            using (var content = new FormUrlEncodedContent(normalizedFields))
+            {
+                return await content.ReadAsByteArrayAsync().ConfigureAwait(false);
+            }
+        }
+
+        private async Task<T> GetReadOnlyJsonAsync<T>(string url)
+        {
+            if (!UseEchForApi)
+            {
+                return await url.GetAsync().ReceiveJson<T>();
+            }
+
+            var response = await SendEchApiAsync(new Uri(url), "GET");
+            var json = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+            return JsonSerializer.Deserialize<T>(json, ReadOnlyApiJsonOptions);
+        }
+
         /// <summary>
         /// 当前登录用户信息
         /// </summary>
@@ -61,9 +191,7 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<User> User(int userId)
         {
-            var user = await $"{HOST}/user/{userId}"
-                .GetAsync()
-                .ReceiveJson<User>();
+            var user = await GetReadOnlyJsonAsync<User>($"{HOST}/user/{userId}");
             user.Avatar?.ConvertImageHttpToHttps();
             return user;
         }
@@ -74,15 +202,13 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<List<Watching>> Watching()
         {
-            List<Watching> result = await $"{HOST}/user/{_bgmOAuth.MyToken.UserId}/collection"
+            var url = $"{HOST}/user/{_bgmOAuth.MyToken.UserId}/collection"
                 .SetQueryParams(new
                 {
                     cat = "all_watching",
                     responseGroup = "medium"
-                })
-                .GetAsync()
-                .ReceiveJson<List<Watching>>()
-                ?? new List<Watching>();
+                }).ToString();
+            List<Watching> result = await GetReadOnlyJsonAsync<List<Watching>>(url) ?? new List<Watching>();
             foreach (var watching in result)
             {
                 watching.Subject.Name = System.Net.WebUtility.HtmlDecode(watching.Subject.Name);
@@ -99,26 +225,94 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<CollectionE> Collections(SubjectType subjectType)
         {
-            CollectionE result = (await $"{HOST}/user/{_bgmOAuth.MyToken.UserId}/collections/{subjectType.GetValue()}"
+            return await Collections(subjectType, false);
+        }
+
+        public async Task<CollectionE> Collections(SubjectType subjectType, bool refresh)
+        {
+            if (!refresh)
+            {
+                var cached = _bgmCache.Collections(subjectType);
+                if (cached != null) return cached;
+            }
+
+            var url = $"{HOST}/user/{_bgmOAuth.MyToken.UserId}/collections/{subjectType.GetValue()}"
                 .SetQueryParams(new
                 {
                     app_id = _bgmOAuth.ClientId,
-                    max_results = 25
-                })
-                .GetAsync()
-                .ReceiveJson<List<CollectionE>>())
-                ?.FirstOrDefault()
-                ?? new CollectionE { Collects = new List<Collection>() };
-            foreach (var type in result.Collects)
+                    max_results = 5
+                }).ToString();
+            var result = (await GetReadOnlyJsonAsync<List<CollectionE>>(url))?.FirstOrDefault()
+                ?? new CollectionE { Type = (int)subjectType, Name = subjectType.GetDesc(), Collects = new List<Collection>() };
+            result.Collects ??= new List<Collection>();
+            foreach (var group in result.Collects)
             {
-                foreach (var item in type.Items)
+                group.Items ??= new List<SubjectBaseE>();
+                foreach (var item in group.Items)
                 {
+                    if (item.Subject == null) continue;
                     item.Subject.Name = System.Net.WebUtility.HtmlDecode(item.Subject.Name);
                     item.Subject.NameCn = System.Net.WebUtility.HtmlDecode(item.Subject.NameCn);
                     item.Subject.Images?.ConvertImageHttpToHttps();
+                    item.ShowCollectionDetails = false;
                 }
             }
             return _bgmCache.UpdateCollections(subjectType, result);
+        }
+
+        public async Task<Collection> Collections(SubjectType subjectType, CollectionStatusType status, int offset, int limit)
+        {
+            var user = await User();
+            if (string.IsNullOrWhiteSpace(user?.UserName))
+            {
+                throw new InvalidOperationException("Unable to resolve the current Bangumi username.");
+            }
+            return await FetchCollectionsPageAsync(user.UserName, subjectType, status, offset, limit);
+        }
+
+        private async Task<Collection> FetchCollectionsPageAsync(string username, SubjectType subjectType, CollectionStatusType status, int offset, int limit)
+        {
+            var url = $"https://api.bgm.tv/v0/users/{Uri.EscapeDataString(username)}/collections"
+                .SetQueryParams(new
+                {
+                    subject_type = (int)subjectType,
+                    type = (int)status,
+                    limit,
+                    offset
+                }).ToString();
+            var page = await GetReadOnlyJsonAsync<PagedUserCollection>(url);
+            var collection = new Collection
+            {
+                Status = new CollectionStatus
+                {
+                    Id = status,
+                    Type = status.GetValue(),
+                    Name = status.GetDesc(subjectType)
+                },
+                Count = page?.Total ?? 0,
+                Items = new List<SubjectBaseE>(),
+                FetchedOffset = page?.Offset ?? offset,
+                FetchedCount = page?.Data?.Count ?? 0
+            };
+            var seenSubjectIds = new HashSet<int>();
+            foreach (var item in page?.Data ?? new List<UserSubjectCollection>())
+            {
+                if (item == null || item.Subject == null || !seenSubjectIds.Add(item.SubjectId)) continue;
+                item.Subject.Name = System.Net.WebUtility.HtmlDecode(item.Subject.Name);
+                item.Subject.NameCn = System.Net.WebUtility.HtmlDecode(item.Subject.NameCn);
+                item.Subject.Images?.ConvertImageHttpToHttps();
+                collection.Items.Add(new SubjectBaseE
+                {
+                    SubjectId = item.SubjectId,
+                    Subject = item.Subject,
+                    CollectionRating = item.Rating,
+                    CollectionUpdatedAt = item.UpdatedAt,
+                    CollectionComment = item.Comment,
+                    CollectionTags = item.Tags ?? new List<string>(),
+                    ShowCollectionDetails = true
+                });
+            }
+            return collection;
         }
 
         /// <summary>
@@ -128,13 +322,58 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<SubjectLarge> Subject(string subjectId)
         {
-            SubjectLarge result = await $"{HOST}/subject/{subjectId}?responseGroup=large"
-                .GetAsync()
-                .ReceiveJson<SubjectLarge>();
-            if (result == null)
+            var url = $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}";
+            var dto = await GetReadOnlyJsonAsync<V0Subject>(url);
+            if (dto == null) return null;
+
+            var relatedPersonsTask = GetReadOnlyJsonAsync<List<V0RelatedPerson>>(
+                $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}/persons");
+            var relatedCharactersTask = GetReadOnlyJsonAsync<List<V0RelatedCharacter>>(
+                $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}/characters");
+            var episodesTask = GetAllEpisodesAsync(subjectId);
+            await Task.WhenAll(relatedPersonsTask, relatedCharactersTask, episodesTask);
+
+            var relatedPersons = relatedPersonsTask.Result ?? new List<V0RelatedPerson>();
+            var relatedCharacters = relatedCharactersTask.Result ?? new List<V0RelatedCharacter>();
+
+            var result = new SubjectLarge
             {
-                return null;
-            }
+                Id = dto.Id,
+                Type = dto.Type,
+                Name = dto.Name,
+                NameCn = dto.NameCn,
+                Summary = dto.Summary,
+                AirDate = dto.Date,
+                Images = dto.Images,
+                EpsCount = dto.Eps,
+                VolsCount = dto.Volumes,
+                Rank = dto.Rating?.Rank ?? 0,
+                Rating = dto.Rating,
+                Collection = dto.Collection,
+                Eps = episodesTask.Result,
+                Staff = relatedPersons.Count == 0 ? null : relatedPersons.Select(person => new Person
+                {
+                    Id = person.Id,
+                    Name = person.Name,
+                    Images = person.Images,
+                    RoleName = person.Relation,
+                    Jobs = person.Career ?? new List<string>()
+                }).ToList(),
+                Characters = relatedCharacters.Count == 0 ? null : relatedCharacters.Select(character => new Character
+                {
+                    Id = character.Id,
+                    Name = character.Name,
+                    NameCn = character.Name,
+                    Images = character.Images,
+                    RoleName = character.Relation,
+                    Actors = (character.Actors ?? new List<V0Person>()).Select(actor => new Actor
+                    {
+                        Id = actor.Id,
+                        Name = actor.Name,
+                        Images = actor.Images
+                    }).ToList()
+                }).ToList()
+            };
             result.Name = System.Net.WebUtility.HtmlDecode(result.Name);
             result.NameCn = System.Net.WebUtility.HtmlDecode(result.NameCn);
             result.Images?.ConvertImageHttpToHttps();
@@ -152,35 +391,104 @@ namespace Bangumi.Api.Services
             {
                 foreach (var crt in result.Characters)
                 {
+                    crt.Name = System.Net.WebUtility.HtmlDecode(crt.Name);
                     crt.Images?.ConvertImageHttpToHttps();
+                    if (crt.Actors != null)
+                    {
+                        foreach (var actor in crt.Actors)
+                        {
+                            actor.Name = System.Net.WebUtility.HtmlDecode(actor.Name);
+                            actor.Images?.ConvertImageHttpToHttps();
+                        }
+                    }
                 }
             }
             if (result.Staff != null)
             {
                 foreach (var person in result.Staff)
                 {
+                    person.Name = System.Net.WebUtility.HtmlDecode(person.Name);
                     person.Images?.ConvertImageHttpToHttps();
                 }
             }
-            if (result.Blogs != null)
-            {
-                // 将多个换行符替换为一个，并清除多余的空格
-                Regex regex = new Regex(@"(\r\n)+");
-                foreach (var blog in result.Blogs)
-                {
-                    blog.Title = System.Net.WebUtility.HtmlDecode(blog.Title);
-                    blog.Summary = regex.Replace(System.Net.WebUtility.HtmlDecode(blog.Summary), Environment.NewLine).Trim();
-                    blog.User?.Avatar?.ConvertImageHttpToHttps();
-                }
-            }
-            if (result.Topics != null)
-            {
-                foreach (var topic in result.Topics)
-                {
-                    topic.Title = System.Net.WebUtility.HtmlDecode(topic.Title);
-                }
-            }
             return _bgmCache.UpdateSubject(subjectId, result);
+        }
+
+        private async Task<List<Episode>> GetAllEpisodesAsync(string subjectId)
+        {
+            const int pageSize = 200;
+            var episodes = new List<Episode>();
+            int offset = 0;
+            while (true)
+            {
+                var url = $"{HOST}/v0/episodes".SetQueryParams(new
+                {
+                    subject_id = subjectId,
+                    limit = pageSize,
+                    offset
+                }).ToString();
+                var page = await GetReadOnlyJsonAsync<V0Paged<Episode>>(url);
+                var items = page?.Data ?? new List<Episode>();
+                episodes.AddRange(items);
+                if (items.Count < pageSize || offset + items.Count >= (page?.Total ?? 0)) break;
+                offset += items.Count;
+            }
+
+            foreach (var episode in episodes)
+            {
+                episode.Name = System.Net.WebUtility.HtmlDecode(episode.Name);
+                episode.NameCn = System.Net.WebUtility.HtmlDecode(episode.NameCn);
+                // The v0 episode endpoint omits the legacy API's dynamic status.
+                // Reconstruct it from the air date for progress sorting and display.
+                if (string.IsNullOrWhiteSpace(episode.Status))
+                {
+                    if (DateTime.TryParse(episode.AirDate, out var airDate))
+                    {
+                        var date = airDate.Date;
+                        episode.Status = date > DateTime.Today ? "NA"
+                            : date == DateTime.Today ? "Today" : "Air";
+                    }
+                    else
+                    {
+                        episode.Status = "NA";
+                    }
+                }
+            }
+            return episodes.OrderBy(episode => episode.Type).ThenBy(episode => episode.Sort).ToList();
+        }
+
+        public async Task<UserPrivacy> GetPrivacyAsync()
+        {
+            if (!_bgmOAuth.IsLogin) throw new InvalidOperationException("请先登录 Bangumi 账号。");
+            var url = $"{PRIVATE_API_HOST}/p1/privacy";
+            if (UseEchForApi)
+            {
+                var response = await SendEchApiAsync(new Uri(url), "GET");
+                return JsonSerializer.Deserialize<UserPrivacy>(Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>()), ReadOnlyApiJsonOptions);
+            }
+            return await url.WithHeader("User-Agent", "Bangumi UWP")
+                .WithHeader("Authorization", $"Bearer {_bgmOAuth.MyToken.Token}")
+                .GetAsync().ReceiveJson<UserPrivacy>();
+        }
+
+        public async Task<UserPrivacy> UpdateShowNsfwSubjectAsync(bool enabled)
+        {
+            if (!_bgmOAuth.IsLogin) throw new InvalidOperationException("请先登录 Bangumi 账号。");
+            var url = $"{PRIVATE_API_HOST}/p1/privacy";
+            var request = new UpdateNsfwPreferenceRequest
+            {
+                Preferences = new NsfwPreferenceUpdate { ShowNsfwSubject = enabled }
+            };
+            if (UseEchForApi)
+            {
+                var body = JsonSerializer.SerializeToUtf8Bytes(request);
+                var response = await SendEchApiAsync(new Uri(url), "PATCH",
+                    new Dictionary<string, string> { ["Content-Type"] = "application/json" }, body);
+                return JsonSerializer.Deserialize<UserPrivacy>(Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>()), ReadOnlyApiJsonOptions);
+            }
+            return await url.WithHeader("User-Agent", "Bangumi UWP")
+                .WithHeader("Authorization", $"Bearer {_bgmOAuth.MyToken.Token}")
+                .PatchJsonAsync(request).ReceiveJson<UserPrivacy>();
         }
 
         /// <summary>
@@ -190,23 +498,7 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<SubjectLarge> SubjectEp(string subjectId)
         {
-            SubjectLarge result = await $"{HOST}/subject/{subjectId}/ep"
-                .GetAsync()
-                .ReceiveJson<SubjectLarge>();
-            if (result == null)
-            {
-                return null;
-            }
-            // 将章节按类别排序
-            if (result.Eps != null)
-            {
-                result.Eps = result.Eps.OrderBy(c => c.Type).ThenBy(c => c.Sort).ToList();
-                foreach (var ep in result.Eps)
-                {
-                    ep.Name = System.Net.WebUtility.HtmlDecode(ep.Name);
-                    ep.NameCn = System.Net.WebUtility.HtmlDecode(ep.NameCn);
-                }
-            }
+            var result = new SubjectLarge { Eps = await GetAllEpisodesAsync(subjectId) };
             return _bgmCache.UpdateSubjectEp(subjectId, result);
         }
 
@@ -217,9 +509,7 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<CollectionStatusE> Status(string subjectId)
         {
-            CollectionStatusE result = await $"{HOST}/collection/{subjectId}"
-                .GetAsync()
-                .ReceiveJson<CollectionStatusE>();
+            CollectionStatusE result = await GetReadOnlyJsonAsync<CollectionStatusE>($"{HOST}/collection/{subjectId}");
             return _bgmCache.UpdateStatus(subjectId, result);
         }
 
@@ -242,13 +532,12 @@ namespace Bangumi.Api.Services
             Dictionary<string, CollectionStatus> status = new Dictionary<string, CollectionStatus>();
             for (int i = 0; i < subjectIds.Count(); i += 20)
             {
-                var result = await $"{HOST}/user/{_bgmOAuth.MyToken.UserId}/collection"
+                var url = $"{HOST}/user/{_bgmOAuth.MyToken.UserId}/collection"
                     .SetQueryParams(new
                     {
                         ids = string.Join(",", subjectIds.Skip(i).Take(20))
-                    })
-                    .GetAsync()
-                    .ReceiveJson<Dictionary<string, CollectionStatus>>();
+                    }).ToString();
+                var result = await GetReadOnlyJsonAsync<Dictionary<string, CollectionStatus>>(url);
                 if (result == null)
                 {
                     break;
@@ -269,14 +558,12 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<Progress> Progress(string subject_id)
         {
-            var result = await $"{HOST}/user/{_bgmOAuth.MyToken.UserId}/progress"
+            var url = $"{HOST}/user/{_bgmOAuth.MyToken.UserId}/progress"
                 .SetQueryParams(new
                 {
                     subject_id
-                })
-                .GetAsync()
-                .ReceiveJson<Progress>()
-                ?? new Progress();
+                }).ToString();
+            var result = await GetReadOnlyJsonAsync<Progress>(url) ?? new Progress();
             return _bgmCache.UpdateProgress(subject_id, result);
         }
 
@@ -293,15 +580,33 @@ namespace Bangumi.Api.Services
             string subjectId, CollectionStatusType collectionStatusEnum,
             string comment = "", string rating = "", string privacy = "0")
         {
-            var result = await $"{HOST}/collection/{subjectId}/update"
-                .PostUrlEncodedAsync(new
+            CollectionStatusE result;
+            var url = $"{HOST}/collection/{subjectId}/update";
+            if (UseEchForApi)
+            {
+                var body = await EncodeFormAsync(new[]
                 {
-                    status = collectionStatusEnum.GetValue(),
-                    comment,
-                    rating,
-                    privacy
-                })
-                .ReceiveJson<CollectionStatusE>();
+                    new KeyValuePair<string, string>("status", collectionStatusEnum.GetValue()),
+                    new KeyValuePair<string, string>("comment", comment),
+                    new KeyValuePair<string, string>("rating", rating),
+                    new KeyValuePair<string, string>("privacy", privacy)
+                });
+                var response = await SendEchApiAsync(new Uri(url), "POST",
+                    new Dictionary<string, string> { ["Content-Type"] = "application/x-www-form-urlencoded" }, body);
+                result = JsonSerializer.Deserialize<CollectionStatusE>(Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>()), ReadOnlyApiJsonOptions);
+            }
+            else
+            {
+                result = await url
+                    .PostUrlEncodedAsync(new
+                    {
+                        status = collectionStatusEnum.GetValue(),
+                        comment,
+                        rating,
+                        privacy
+                    })
+                    .ReceiveJson<CollectionStatusE>();
+            }
             return _bgmCache.UpdateStatus(subjectId, result);
         }
 
@@ -313,9 +618,17 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<bool> UpdateProgress(string ep, EpStatusType status)
         {
-            var result = await $"{HOST}/ep/{ep}/status/{status}"
-                .GetAsync()
-                .ReceiveString();
+            var url = $"{HOST}/ep/{ep}/status/{status}";
+            string result;
+            if (UseEchForApi)
+            {
+                var response = await SendEchApiAsync(new Uri(url), "GET");
+                result = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+            }
+            else
+            {
+                result = await url.GetAsync().ReceiveString();
+            }
             bool success = result.Contains("\"error\":\"OK\"");
             if (success)
             {
@@ -334,12 +647,24 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<bool> UpdateProgressBatch(int ep, string ep_id)
         {
-            var result = await $"{HOST}/ep/{ep}/status/{EpStatusType.watched}"
-                .PostUrlEncodedAsync(new
-                {
-                    ep_id
-                })
-                .ReceiveString();
+            var url = $"{HOST}/ep/{ep}/status/{EpStatusType.watched}";
+            string result;
+            if (UseEchForApi)
+            {
+                var body = await EncodeFormAsync(new[] { new KeyValuePair<string, string>("ep_id", ep_id) });
+                var response = await SendEchApiAsync(new Uri(url), "POST",
+                    new Dictionary<string, string> { ["Content-Type"] = "application/x-www-form-urlencoded" }, body);
+                result = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+            }
+            else
+            {
+                result = await url
+                    .PostUrlEncodedAsync(new
+                    {
+                        ep_id
+                    })
+                    .ReceiveString();
+            }
             bool success = result.Contains("\"error\":\"OK\"");
             if (success)
             {
@@ -361,14 +686,31 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<bool> UpdateBookProgress(string subjectId, string watched_eps, string watched_vols)
         {
-            var result = await $"{HOST}/subject/{subjectId}/update/watched_eps"
-                .PostUrlEncodedAsync(new
+            var url = $"{HOST}/subject/{subjectId}/update/watched_eps";
+            string result;
+            if (UseEchForApi)
+            {
+                var body = await EncodeFormAsync(new[]
                 {
-                    subject_id = subjectId,
-                    watched_eps,
-                    watched_vols
-                })
-                .ReceiveString();
+                    new KeyValuePair<string, string>("subject_id", subjectId),
+                    new KeyValuePair<string, string>("watched_eps", watched_eps),
+                    new KeyValuePair<string, string>("watched_vols", watched_vols)
+                });
+                var response = await SendEchApiAsync(new Uri(url), "POST",
+                    new Dictionary<string, string> { ["Content-Type"] = "application/x-www-form-urlencoded" }, body);
+                result = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+            }
+            else
+            {
+                result = await url
+                    .PostUrlEncodedAsync(new
+                    {
+                        subject_id = subjectId,
+                        watched_eps,
+                        watched_vols
+                    })
+                    .ReceiveString();
+            }
             bool success = result.Contains("\"error\":\"Accepted\"");
             if (success)
             {
@@ -383,10 +725,8 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<List<Calendar>> Calendar()
         {
-            List<Calendar> result = await $"{HOST}/calendar"
-                .GetAsync()
-                .ReceiveJson<List<Calendar>>()
-                ?? new List<Calendar>();
+            List<Calendar> result;
+            result = await GetReadOnlyJsonAsync<List<Calendar>>($"{HOST}/calendar") ?? new List<Calendar>();
             foreach (var bangumiCalendar in result)
             {
                 foreach (var item in bangumiCalendar.Items)
@@ -408,16 +748,15 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<SearchResult> Search(string keyWord, string type, int start, int max_results)
         {
-            SearchResult result = await $"{HOST}/search/subject/{keyWord}"
+            var url = $"{HOST}/search/subject/{keyWord}"
                 .SetQueryParams(new
                 {
                     type,
                     responseGroup = "small",
                     start,
                     max_results
-                })
-                .GetAsync()
-                .ReceiveJson<SearchResult>();
+                }).ToString();
+            SearchResult result = await GetReadOnlyJsonAsync<SearchResult>(url);
             if (result?.Results == null)
             {
                 return new SearchResult

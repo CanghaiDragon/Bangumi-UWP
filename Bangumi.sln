@@ -1,13 +1,15 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 16
-VisualStudioVersion = 16.0.28803.202
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.37824.6 d17.14
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Bangumi", "Bangumi\Bangumi.csproj", "{4DECE7B1-AADA-427F-8A7C-22F73515973A}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Bangumi.Api", "Bangumi.Api\Bangumi.Api.csproj", "{F04D2305-6D91-4B17-A0A5-D7D570CC2EDE}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Bangumi.Data", "Bangumi.Data\Bangumi.Data.csproj", "{DAC81160-227F-4720-B921-A2AE0ECE0C4B}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Bangumi.Network.Native", "Bangumi.Network.Native\Bangumi.Network.Native.vcxproj", "{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -89,6 +91,26 @@ Global
 		{DAC81160-227F-4720-B921-A2AE0ECE0C4B}.Release|x64.Build.0 = Release|Any CPU
 		{DAC81160-227F-4720-B921-A2AE0ECE0C4B}.Release|x86.ActiveCfg = Release|Any CPU
 		{DAC81160-227F-4720-B921-A2AE0ECE0C4B}.Release|x86.Build.0 = Release|Any CPU
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Debug|Any CPU.Build.0 = Debug|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Debug|ARM.ActiveCfg = Debug|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Debug|ARM.Build.0 = Debug|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Debug|ARM64.ActiveCfg = Debug|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Debug|ARM64.Build.0 = Debug|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Debug|x64.ActiveCfg = Debug|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Debug|x64.Build.0 = Debug|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Debug|x86.ActiveCfg = Debug|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Debug|x86.Build.0 = Debug|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Release|Any CPU.ActiveCfg = Release|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Release|Any CPU.Build.0 = Release|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Release|ARM.ActiveCfg = Release|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Release|ARM.Build.0 = Release|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Release|ARM64.ActiveCfg = Release|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Release|ARM64.Build.0 = Release|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Release|x64.ActiveCfg = Release|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Release|x64.Build.0 = Release|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Release|x86.ActiveCfg = Release|x64
+		{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}.Release|x86.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

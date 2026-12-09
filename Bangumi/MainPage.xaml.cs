@@ -1,11 +1,14 @@
 ﻿using Bangumi.Api;
 using Bangumi.Api.Models;
+using Bangumi.Api.Services;
 using Bangumi.Common;
 using Bangumi.Data;
 using Bangumi.Helper;
+using Bangumi.Networking;
 using Bangumi.Views;
 using Microsoft.Toolkit.Uwp;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Threading.Tasks;
@@ -126,7 +129,14 @@ namespace Bangumi
                 ApplicationData.Current.LocalFolder.Path,
                 ApplicationData.Current.LocalCacheFolder.Path,
                 EncryptionHelper.EncryptionAsync,
-                EncryptionHelper.DecryptionAsync);
+                EncryptionHelper.DecryptionAsync,
+#if BANGUMI_ECH_X64
+                SendBangumiApiWithSelectedTransportAsync,
+                () => SettingHelper.UseEchForBangumiNetwork);
+#else
+                null,
+                null);
+#endif
 
             if (SettingHelper.UseBangumiData)
             {
@@ -222,7 +232,7 @@ namespace Bangumi
                 {
                     var user = await BangumiApi.BgmApi.User();
                     ToolTipService.SetToolTip(LoginButton, $"{user.NickName}({user.UserName}@{user.Id})");
-                    img = new BitmapImage(new Uri(user.Avatar.Small));
+                    img = await NetworkImageLoader.LoadBitmapAsync(new Uri(user.Avatar.Small));
                 }
                 catch (Exception)
                 {
@@ -305,6 +315,26 @@ namespace Bangumi
             }
         }
 
+#if BANGUMI_ECH_X64
+        internal static async Task<ApiTransportResponse> SendBangumiApiWithSelectedTransportAsync(
+            Uri uri, string method, IDictionary<string, string> headers, byte[] body)
+        {
+            var response = await SelectedNetworkTransport.SendAsync(new NetworkRequest
+            {
+                Uri = uri,
+                Method = method,
+                Headers = headers,
+                Body = body,
+                Timeout = TimeSpan.FromSeconds(30)
+            });
+            return new ApiTransportResponse
+            {
+                StatusCode = response.StatusCode,
+                Headers = response.Headers,
+                Body = response.Body
+            };
+        }
+#endif
     }
 
 }

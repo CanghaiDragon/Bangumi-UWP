@@ -18,6 +18,38 @@ namespace Bangumi.ViewModels
     public class SettingViewModel : ViewModelBase
     {
         private bool _versionCheckFailed = false;
+        private bool _showNsfwSubject;
+        private bool _canSetNsfwSubject;
+        private bool _isNsfwPreferenceLoading;
+        private bool _isNsfwPreferenceUpdating;
+        private string _nsfwPreferenceStatus = "登录后从账号同步";
+
+        public bool ShowNsfwSubject
+        {
+            get => _showNsfwSubject;
+            private set => Set(ref _showNsfwSubject, value);
+        }
+
+        public bool CanSetNsfwSubject => _canSetNsfwSubject;
+
+        public bool IsNsfwPreferenceLoading
+        {
+            get => _isNsfwPreferenceLoading;
+            private set
+            {
+                if (Set(ref _isNsfwPreferenceLoading, value))
+                    OnPropertyChanged(nameof(IsNsfwPreferenceControlEnabled));
+            }
+        }
+
+        public bool IsNsfwPreferenceControlEnabled => BangumiApi.BgmOAuth.IsLogin
+            && CanSetNsfwSubject && !IsNsfwPreferenceLoading && !_isNsfwPreferenceUpdating;
+
+        public string NsfwPreferenceStatus
+        {
+            get => _nsfwPreferenceStatus;
+            private set => Set(ref _nsfwPreferenceStatus, value);
+        }
 
         public List<Url> Urls { get; set; } = new List<Url>
         {
@@ -68,6 +100,32 @@ namespace Bangumi.ViewModels
             set
             {
                 SettingHelper.OrderByAirTime = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public bool IsEchForBangumiNetworkSupported
+        {
+            get
+            {
+#if BANGUMI_ECH_X64
+                return true;
+#else
+                return false;
+#endif
+            }
+        }
+
+        public bool UseEchForBangumiNetwork
+        {
+            get => IsEchForBangumiNetworkSupported && SettingHelper.UseEchForBangumiNetwork;
+            set
+            {
+                if (!IsEchForBangumiNetworkSupported)
+                {
+                    return;
+                }
+                SettingHelper.UseEchForBangumiNetwork = value;
                 OnPropertyChanged();
             }
         }
@@ -346,16 +404,99 @@ namespace Bangumi.ViewModels
 
         public async void Load()
         {
-            if (UserCacheSize == "正在计算")
+            if (UserCacheSize != "正在计算")
             {
+                UserCacheCanDelete = false;
+                UserCacheSize = "正在计算";
+                // 获取缓存文件大小
+                UserCacheSize = FileSizeHelper.GetSizeString(BangumiApi.BgmCache.GetFileLength());
+                UserCacheCanDelete = true;
+            }
+            await LoadNsfwPreferenceAsync();
+        }
+
+        private async Task LoadNsfwPreferenceAsync()
+        {
+            if (!BangumiApi.BgmOAuth.IsLogin)
+            {
+                _canSetNsfwSubject = false;
+                ShowNsfwSubject = false;
+                NsfwPreferenceStatus = "登录后从账号同步";
+                OnPropertyChanged(nameof(CanSetNsfwSubject));
+                OnPropertyChanged(nameof(IsNsfwPreferenceControlEnabled));
                 return;
             }
-            UserCacheCanDelete = false;
-            UserCacheSize = "正在计算";
 
-            // 获取缓存文件大小
-            UserCacheSize = FileSizeHelper.GetSizeString(BangumiApi.BgmCache.GetFileLength());
-            UserCacheCanDelete = true;
+            IsNsfwPreferenceLoading = true;
+            NsfwPreferenceStatus = "正在读取账号设置…";
+            try
+            {
+                var privacy = await BangumiApi.BgmApi.GetPrivacyAsync();
+                var preferences = privacy?.Preferences;
+                _canSetNsfwSubject = preferences?.CanSetNsfwSubject == true;
+                ShowNsfwSubject = preferences?.ShowNsfwSubject == true;
+                OnPropertyChanged(nameof(CanSetNsfwSubject));
+                NsfwPreferenceStatus = GetNsfwPreferenceStatus(preferences);
+            }
+            catch (Exception ex)
+            {
+                _canSetNsfwSubject = false;
+                OnPropertyChanged(nameof(CanSetNsfwSubject));
+                NsfwPreferenceStatus = GetNsfwPreferenceErrorMessage(ex);
+            }
+            finally
+            {
+                IsNsfwPreferenceLoading = false;
+                OnPropertyChanged(nameof(IsNsfwPreferenceControlEnabled));
+            }
+        }
+
+        public async Task SaveShowNsfwSubjectAsync(bool enabled)
+        {
+            if (!IsNsfwPreferenceControlEnabled) return;
+            _isNsfwPreferenceUpdating = true;
+            OnPropertyChanged(nameof(IsNsfwPreferenceControlEnabled));
+            NsfwPreferenceStatus = "正在保存账号设置…";
+            try
+            {
+                var privacy = await BangumiApi.BgmApi.UpdateShowNsfwSubjectAsync(enabled);
+                var preferences = privacy?.Preferences;
+                _canSetNsfwSubject = preferences?.CanSetNsfwSubject == true;
+                ShowNsfwSubject = preferences?.ShowNsfwSubject == enabled;
+                OnPropertyChanged(nameof(CanSetNsfwSubject));
+                NsfwPreferenceStatus = GetNsfwPreferenceStatus(preferences);
+            }
+            catch (Exception ex)
+            {
+                NsfwPreferenceStatus = GetNsfwPreferenceErrorMessage(ex);
+            }
+            finally
+            {
+                OnPropertyChanged(nameof(ShowNsfwSubject));
+                _isNsfwPreferenceUpdating = false;
+                OnPropertyChanged(nameof(IsNsfwPreferenceControlEnabled));
+            }
+        }
+
+        private static string GetNsfwPreferenceErrorMessage(Exception exception)
+        {
+            var message = exception?.Message ?? string.Empty;
+            if (message.Contains("403") || message.IndexOf("scope", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return "账号授权范围不足，请退出后重新登录并授权账号设置权限";
+            }
+            return "账号设置同步失败：" + message;
+        }
+
+        private static string GetNsfwPreferenceStatus(Bangumi.Api.Models.UserPreferences preferences)
+        {
+            if (preferences == null) return "Bangumi 未返回账号设置";
+            if (!preferences.CanSetNsfwSubject) return "此账号暂不可修改该选项";
+            if (preferences.ShowNsfwSubject && !preferences.AllowNsfw)
+                return "账号开关已开启，但服务器尚未授予 R18 条目访问权限";
+            return preferences.ShowNsfwSubject
+                ? "已开启并同步到 Bangumi 账号"
+                : "已关闭并同步到 Bangumi 账号";
         }
 
         public void DeleteUserCacheFile()

@@ -10,6 +10,7 @@
     xmlns:common="using:Bangumi.Common"
     xmlns:model="using:Bangumi.Api.Models"
     xmlns:controls="using:Microsoft.Toolkit.Uwp.UI.Controls"
+    xmlns:appcontrols="using:Bangumi.Controls"
     Loaded="Page_Loaded"
     NavigationCacheMode="Enabled"
     mc:Ignorable="d"
@@ -85,7 +86,7 @@
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
 
-                        <controls:ImageEx x:Name="BangumiImage"
+                        <appcontrols:BangumiImageEx x:Name="BangumiImage"
                                           IsCacheEnabled="True"
                                           CacheMode="BitmapCache"
                                           Source="{x:Bind Images.Common}"

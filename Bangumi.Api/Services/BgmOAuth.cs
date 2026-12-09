@@ -3,8 +3,11 @@ using Bangumi.Api.Exceptions;
 using Bangumi.Api.Models;
 using Flurl.Http;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -20,6 +23,8 @@ namespace Bangumi.Api.Services
         private const int RetryCount = 5;
         private readonly string _localFolder;
         private readonly IBgmCache _bgmCache;
+        private Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> _oauthTransportOverride;
+        private Func<bool> _useEchForOAuth;
         private bool IsTokenChecking;
 
         public bool IsLogin
@@ -40,13 +45,22 @@ namespace Bangumi.Api.Services
 
         public AccessToken MyToken { get; private set; }
 
-        public BgmOAuth(string localFolder, IBgmCache bgmCache, string clientId, string clientSecret, string redirectUrl)
+        public BgmOAuth(
+            string localFolder,
+            IBgmCache bgmCache,
+            string clientId,
+            string clientSecret,
+            string redirectUrl,
+            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> oauthTransportOverride = null,
+            Func<bool> useEchForOAuth = null)
         {
             _localFolder = localFolder ?? throw new ArgumentNullException(nameof(localFolder));
             _bgmCache = bgmCache ?? throw new ArgumentNullException(nameof(bgmCache));
             ClientId = clientId;
             ClientSecret = clientSecret;
             RedirectUrl = redirectUrl;
+            _oauthTransportOverride = oauthTransportOverride;
+            _useEchForOAuth = useEchForOAuth;
 
             try
             {
@@ -73,6 +87,70 @@ namespace Bangumi.Api.Services
                 });
         }
 
+        internal void ConfigureOAuthTransport(
+            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> oauthTransportOverride,
+            Func<bool> useEchForOAuth)
+        {
+            _oauthTransportOverride = oauthTransportOverride ?? throw new ArgumentNullException(nameof(oauthTransportOverride));
+            _useEchForOAuth = useEchForOAuth ?? throw new ArgumentNullException(nameof(useEchForOAuth));
+        }
+
+        private bool UseEchForOAuth => _oauthTransportOverride != null && _useEchForOAuth != null && _useEchForOAuth();
+
+        private async Task<T> SendEchFormAsync<T>(string path, IEnumerable<KeyValuePair<string, string>> fields)
+        {
+            byte[] body;
+            using (var content = new FormUrlEncodedContent(fields))
+            {
+                body = await content.ReadAsByteArrayAsync().ConfigureAwait(false);
+            }
+
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["User-Agent"] = "Bangumi UWP",
+                ["Cookie"] = $"chii_searchDateLine={DateTime.Now.ToString()}",
+                ["Accept"] = "application/json",
+                ["Content-Type"] = "application/x-www-form-urlencoded"
+            };
+            if (IsLogin)
+            {
+                headers["Authorization"] = $"Bearer {MyToken.Token}";
+            }
+
+            ApiTransportResponse response;
+            try
+            {
+                response = await _oauthTransportOverride(new Uri($"{OAuthHOST}/{path}"), "POST", headers, body).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                throw new OAuthTransportException(0, "OAuth ECH transport failed.", exception);
+            }
+            if (response == null)
+            {
+                throw new OAuthTransportException(0, "OAuth ECH transport returned no response.");
+            }
+            if (response.StatusCode < 200 || response.StatusCode > 299)
+            {
+                var errorBody = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+                throw new OAuthTransportException(response.StatusCode, $"OAuth request failed with HTTP {response.StatusCode}: {errorBody}");
+            }
+
+            var json = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+            return JsonSerializer.Deserialize<T>(json);
+        }
+
+        private sealed class OAuthTransportException : Exception
+        {
+            public int StatusCode { get; }
+
+            public OAuthTransportException(int statusCode, string message, Exception innerException = null)
+                : base(message, innerException)
+            {
+                StatusCode = statusCode;
+            }
+        }
+
         public async Task GetToken(string code)
         {
             for (int i = 0; i < RetryCount; i++)
@@ -80,16 +158,30 @@ namespace Bangumi.Api.Services
                 try
                 {
                     Debug.WriteLine($"第{i + 1}次尝试获取Token。");
-                    MyToken = await $"{OAuthHOST}/access_token"
-                        .PostUrlEncodedAsync(new
+                    if (UseEchForOAuth)
+                    {
+                        MyToken = await SendEchFormAsync<AccessToken>("access_token", new[]
                         {
-                            grant_type = "authorization_code",
-                            client_id = ClientId,
-                            client_secret = ClientSecret,
-                            code,
-                            redirect_uri = RedirectUrl
-                        })
-                        .ReceiveJson<AccessToken>();
+                            new KeyValuePair<string, string>("grant_type", "authorization_code"),
+                            new KeyValuePair<string, string>("client_id", ClientId),
+                            new KeyValuePair<string, string>("client_secret", ClientSecret),
+                            new KeyValuePair<string, string>("code", code),
+                            new KeyValuePair<string, string>("redirect_uri", RedirectUrl)
+                        });
+                    }
+                    else
+                    {
+                        MyToken = await $"{OAuthHOST}/access_token"
+                            .PostUrlEncodedAsync(new
+                            {
+                                grant_type = "authorization_code",
+                                client_id = ClientId,
+                                client_secret = ClientSecret,
+                                code,
+                                redirect_uri = RedirectUrl
+                            })
+                            .ReceiveJson<AccessToken>();
+                    }
                     MyToken.Expires = DateTime.Now.AddSeconds(MyToken.ExpiresIn).ToJsTick();
                     await SaveToken().ConfigureAwait(false);
                     break;
@@ -126,9 +218,17 @@ namespace Bangumi.Api.Services
             Debug.WriteLine("检查 Token 有效期。");
             try
             {
-                var tokenStatus = await $"{OAuthHOST}/token_status"
-                    .PostStringAsync(string.Empty)
-                    .ReceiveJson<AccessToken>();
+                AccessToken tokenStatus;
+                if (UseEchForOAuth)
+                {
+                    tokenStatus = await SendEchFormAsync<AccessToken>("token_status", Array.Empty<KeyValuePair<string, string>>());
+                }
+                else
+                {
+                    tokenStatus = await $"{OAuthHOST}/token_status"
+                        .PostStringAsync(string.Empty)
+                        .ReceiveJson<AccessToken>();
+                }
                 // 若token对应的用户ID不同，
                 // 获取1天后的时间戳，离过期不足1天时或过期后，
                 // 更新 access_token
@@ -141,6 +241,13 @@ namespace Bangumi.Api.Services
             catch (FlurlHttpException e)
             {
                 if (e.Call.HttpResponseMessage.StatusCode == HttpStatusCode.Unauthorized)
+                {
+                    await RefreshToken().ConfigureAwait(false);
+                }
+            }
+            catch (OAuthTransportException e)
+            {
+                if (e.StatusCode == (int)HttpStatusCode.Unauthorized)
                 {
                     await RefreshToken().ConfigureAwait(false);
                 }
@@ -172,16 +279,30 @@ namespace Bangumi.Api.Services
             {
                 try
                 {
-                    MyToken = await $"{OAuthHOST}/access_token"
-                        .PostUrlEncodedAsync(new
+                    if (UseEchForOAuth)
+                    {
+                        MyToken = await SendEchFormAsync<AccessToken>("access_token", new[]
                         {
-                            grant_type = "refresh_token",
-                            client_id = ClientId,
-                            client_secret = ClientSecret,
-                            refresh_token = MyToken.RefreshToken,
-                            redirect_uri = RedirectUrl
-                        })
-                        .ReceiveJson<AccessToken>();
+                            new KeyValuePair<string, string>("grant_type", "refresh_token"),
+                            new KeyValuePair<string, string>("client_id", ClientId),
+                            new KeyValuePair<string, string>("client_secret", ClientSecret),
+                            new KeyValuePair<string, string>("refresh_token", MyToken.RefreshToken),
+                            new KeyValuePair<string, string>("redirect_uri", RedirectUrl)
+                        });
+                    }
+                    else
+                    {
+                        MyToken = await $"{OAuthHOST}/access_token"
+                            .PostUrlEncodedAsync(new
+                            {
+                                grant_type = "refresh_token",
+                                client_id = ClientId,
+                                client_secret = ClientSecret,
+                                refresh_token = MyToken.RefreshToken,
+                                redirect_uri = RedirectUrl
+                            })
+                            .ReceiveJson<AccessToken>();
+                    }
                     MyToken.Expires = DateTime.Now.AddSeconds(MyToken.ExpiresIn).ToJsTick();
                     await SaveToken().ConfigureAwait(false);
                     break;
@@ -193,6 +314,22 @@ namespace Bangumi.Api.Services
                     {
                         IsLogin = false;
                         throw new BgmUnauthorizedException();
+                    }
+                }
+                catch (OAuthTransportException e)
+                {
+                    // Refresh token has expired
+                    if (e.StatusCode == (int)HttpStatusCode.BadRequest)
+                    {
+                        IsLogin = false;
+                        throw new BgmUnauthorizedException();
+                    }
+                    Debug.WriteLine($"第{i + 1}次尝试获取Token失败。");
+                    Debug.WriteLine(e.StackTrace);
+                    await Task.Delay(1000).ConfigureAwait(false);
+                    if (i + 1 >= RetryCount)
+                    {
+                        throw;
                     }
                 }
                 catch (Exception e)

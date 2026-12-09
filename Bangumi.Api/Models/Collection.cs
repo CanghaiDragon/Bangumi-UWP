@@ -21,6 +21,15 @@ namespace Bangumi.Api.Models
         [JsonPropertyName("list")]
         public List<SubjectBaseE> Items { get; set; }
 
+        [JsonIgnore]
+        public string ActionLabel { get; set; }
+
+        [JsonIgnore]
+        public int FetchedOffset { get; set; }
+
+        [JsonIgnore]
+        public int FetchedCount { get; set; }
+
         // override object.Equals
         public override bool Equals(object obj)
         {

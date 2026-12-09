@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.CppWinRT" Version="2.0.240405.15" />
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{B1904401-7F4E-4CB4-9BB7-8D57BA65CE7C}</ProjectGuid>
+    <Keyword>WindowsRuntimeComponent</Keyword>
+    <RootNamespace>Bangumi.Network.Native</RootNamespace>
+    <ProjectName>Bangumi.Network.Native</ProjectName>
+    <CppWinRTEnabled>true</CppWinRTEnabled>
+    <WindowsTargetPlatformVersion>10.0.19041.0</WindowsTargetPlatformVersion>
+    <WindowsTargetPlatformMinVersion>10.0.17763.0</WindowsTargetPlatformMinVersion>
+  </PropertyGroup>
+  <PropertyGroup>
+    <OpenSSLRoot Condition="'$(OpenSSLRoot)'==''">$(MSBuildThisFileDirectory)..\..\ConnectionTest\dependencies\openssl-4.0.1-uwp-x64</OpenSSLRoot>
+    <CppWinRTBuildDir Condition="'$(CppWinRTBuildDir)'=='' and Exists('$(MSBuildThisFileDirectory)..\..\ConnectionTest\packages\Microsoft.Windows.CppWinRT.2.0.240405.15\build\native\Microsoft.Windows.CppWinRT.props')">$(MSBuildThisFileDirectory)..\..\ConnectionTest\packages\Microsoft.Windows.CppWinRT.2.0.240405.15\build\native</CppWinRTBuildDir>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType><UseDebugLibraries>true</UseDebugLibraries><PlatformToolset>v143</PlatformToolset><WindowsTargetPlatformVersion>10.0.19041.0</WindowsTargetPlatformVersion><AppContainerApplication>true</AppContainerApplication>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries><PlatformToolset>v143</PlatformToolset><WindowsTargetPlatformVersion>10.0.19041.0</WindowsTargetPlatformVersion><AppContainerApplication>true</AppContainerApplication>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <CppWinRTPackage>true</CppWinRTPackage>
+    <CppWinRTOptimized>true</CppWinRTOptimized>
+    <OutDir>$(ProjectDir)artifacts\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)artifacts\obj\$(ProjectName)\$(Platform)\$(Configuration)\</IntDir>
+    <CppWinRTBuildDir Condition="'$(CppWinRTBuildDir)'=='' and '$(NuGetPackageRoot)'!='' and Exists('$(NuGetPackageRoot)microsoft.windows.cppwinrt\2.0.240405.15\build\native\Microsoft.Windows.CppWinRT.props')">$(NuGetPackageRoot)microsoft.windows.cppwinrt\2.0.240405.15\build\native</CppWinRTBuildDir>
+  </PropertyGroup>
+  <Import Project="$(CppWinRTBuildDir)\Microsoft.Windows.CppWinRT.props" Condition="Exists('$(CppWinRTBuildDir)\Microsoft.Windows.CppWinRT.props')" />
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile><WarningLevel>Level4</WarningLevel><SDLCheck>true</SDLCheck><PrecompiledHeader>NotUsing</PrecompiledHeader><LanguageStandard>stdcpp17</LanguageStandard><AdditionalIncludeDirectories>$(ProjectDir);$(OpenSSLRoot)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><PreprocessorDefinitions>_WINRT_DLL;WINRT_LEAN_AND_MEAN;WIN32_LEAN_AND_MEAN;NOMINMAX;WINAPI_FAMILY=WINAPI_FAMILY_APP;%(PreprocessorDefinitions)</PreprocessorDefinitions><RuntimeLibrary>MultiThreaded</RuntimeLibrary><AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <Link><ModuleDefinitionFile>$(ProjectDir)Bangumi.Network.Native.def</ModuleDefinitionFile><AdditionalLibraryDirectories>$(OpenSSLRoot)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories><AdditionalDependencies>libssl.lib;libcrypto.lib;WindowsApp.lib;ws2_32.lib;bcrypt.lib;crypt32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile><WarningLevel>Level4</WarningLevel><SDLCheck>true</SDLCheck><PrecompiledHeader>NotUsing</PrecompiledHeader><LanguageStandard>stdcpp17</LanguageStandard><AdditionalIncludeDirectories>$(ProjectDir);$(OpenSSLRoot)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><PreprocessorDefinitions>_WINRT_DLL;WINRT_LEAN_AND_MEAN;WIN32_LEAN_AND_MEAN;NOMINMAX;WINAPI_FAMILY=WINAPI_FAMILY_APP;%(PreprocessorDefinitions)</PreprocessorDefinitions><RuntimeLibrary>MultiThreaded</RuntimeLibrary><AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <Link><ModuleDefinitionFile>$(ProjectDir)Bangumi.Network.Native.def</ModuleDefinitionFile><AdditionalLibraryDirectories>$(OpenSSLRoot)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories><AdditionalDependencies>libssl.lib;libcrypto.lib;WindowsApp.lib;ws2_32.lib;bcrypt.lib;crypt32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+  </ItemDefinitionGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+    <Import Project="$(CppWinRTBuildDir)\Microsoft.Windows.CppWinRT.targets" Condition="Exists('$(CppWinRTBuildDir)\Microsoft.Windows.CppWinRT.targets')" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'"><Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" /></ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'"><Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" /></ImportGroup>
+  <ItemGroup><ClInclude Include="EchHttpClient.h" /><ClInclude Include="pch.h" /><ClInclude Include="stdafx.h" /></ItemGroup>
+  <ItemGroup><ClCompile Include="EchHttpClient.cpp" /><ClCompile Include="$(GeneratedFilesDir)module.g.cpp" /></ItemGroup>
+  <ItemDefinitionGroup><Midl><EnableWindowsRuntime>true</EnableWindowsRuntime></Midl></ItemDefinitionGroup>
+  <ItemGroup><Midl Include="EchHttpClient.idl" /></ItemGroup>
+  <ItemGroup><None Include="Bangumi.Network.Native.def" /></ItemGroup>
+  <ItemGroup><Content Include="cacert.pem"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content></ItemGroup>
+</Project>

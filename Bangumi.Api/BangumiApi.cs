@@ -1,6 +1,7 @@
 ﻿using Bangumi.Api.Common;
 using Bangumi.Api.Services;
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace Bangumi.Api
@@ -34,7 +35,9 @@ namespace Bangumi.Api
             string localFolder,
             string cacheFolder,
             Func<string, Task<byte[]>> encryptionDelegate,
-            Func<byte[], Task<string>> decryptionDelegate)
+            Func<byte[], Task<string>> decryptionDelegate,
+            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> apiTransportOverride = null,
+            Func<bool> useEchForApi = null)
         {
             if (string.IsNullOrEmpty(clientId))
             {
@@ -58,8 +61,16 @@ namespace Bangumi.Api
             if (_bgmCache == null && _bgmApi == null)
             {
                 _bgmCache = new BgmCache(cacheFolder);
-                _bgmOAuth = new BgmOAuth(localFolder, _bgmCache, clientId, clientSecret, redirectUrl);
-                _bgmApi = new BgmApi(_bgmCache, _bgmOAuth);
+                _bgmOAuth = new BgmOAuth(localFolder, _bgmCache, clientId, clientSecret, redirectUrl, apiTransportOverride, useEchForApi);
+                _bgmApi = new BgmApi(_bgmCache, _bgmOAuth, apiTransportOverride, useEchForApi);
+            }
+            else if (apiTransportOverride != null && useEchForApi != null && _bgmApi is BgmApi bgmApi)
+            {
+                bgmApi.ConfigureApiTransport(apiTransportOverride, useEchForApi);
+                if (_bgmOAuth is BgmOAuth bgmOAuth)
+                {
+                    bgmOAuth.ConfigureOAuthTransport(apiTransportOverride, useEchForApi);
+                }
             }
         }
     }

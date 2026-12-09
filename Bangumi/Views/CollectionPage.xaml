@@ -9,6 +9,7 @@
     xmlns:common="using:Bangumi.Common"
     xmlns:wuxdata="using:Windows.UI.Xaml.Data"
     xmlns:controls="using:Microsoft.Toolkit.Uwp.UI.Controls"
+    xmlns:appcontrols="using:Bangumi.Controls"
     NavigationCacheMode="Enabled"
     Loaded="Page_Loaded"
     mc:Ignorable="d"
@@ -39,13 +40,18 @@
                                 Tag="Dropped"/>
             </MenuFlyout>
 
-            <CollectionViewSource x:Name="cvsGroups" Source="{x:Bind ViewModel.SubjectCollection}" IsSourceGrouped="True" ItemsPath="Items"/>
+            <CollectionViewSource x:Name="cvsGroups" Source="{x:Bind ViewModel.PagedSubjectCollection, Mode=OneWay}" IsSourceGrouped="True" ItemsPath="Items"/>
 
             <DataTemplate x:Key="ZoomedInTemplate" x:DataType="data:SubjectBaseE">
                 <UserControl>
-                    <RelativePanel Padding="5"
-                                   Holding="ItemRelativePanel_Holding"
-                                   Background="Transparent">
+                    <Grid Height="{x:Bind CollectionCardHeight}"
+                          Padding="5"
+                          Holding="ItemRelativePanel_Holding"
+                          Background="Transparent">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
                         <VisualStateManager.VisualStateGroups>
                             <VisualStateGroup>
                                 <VisualState x:Name="Narrow">
@@ -75,43 +81,83 @@
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
 
-                        <controls:ImageEx x:Name="BangumiImage"
+                        <appcontrols:BangumiImageEx x:Name="BangumiImage"
                                           IsCacheEnabled="True"
                                           CacheMode="BitmapCache"
                                           Source="{x:Bind Subject.Images.Common}" 
                                           PlaceholderSource="{x:Bind common:Constants.NotFoundImgUri}"
                                           PlaceholderStretch="UniformToFill"
                                           CornerRadius="2"
-                                          RelativePanel.AlignLeftWithPanel="True"
-                                          RelativePanel.AlignTopWithPanel="True"
+                                          Grid.Column="0"
+                                          VerticalAlignment="Top"
                                           x:Phase="2"
                                           Stretch="UniformToFill" />
+                        <StackPanel Grid.Column="1" Spacing="3" Margin="0,0,0,0">
                         <TextBlock x:Name="TitleTextBlock" 
                                    Text="{x:Bind common:Converters.StringOneOrTwo(Subject.NameCn, Subject.Name)}" 
                                    ToolTipService.ToolTip="{x:Bind common:Converters.StringOneOrTwo(Subject.NameCn, Subject.Name)}"
-                                   RelativePanel.RightOf="BangumiImage"
-                                   RelativePanel.AlignTopWithPanel="True"
                                    Foreground="{StaticResource BangumiPinkBrush}"
                                    TextTrimming="CharacterEllipsis"/>
                         <TextBlock x:Name="SubtitleTextBlock"
                                    Visibility="{x:Bind common:Converters.CollapsedIfNullOrEmpty(Subject.NameCn)}"
                                    Text="{x:Bind Subject.Name}" 
                                    ToolTipService.ToolTip="{x:Bind Subject.Name}"
-                                   RelativePanel.RightOf="BangumiImage"
-                                   RelativePanel.Below="TitleTextBlock"
                                    x:Phase="1"
                                    Foreground="Gray"
                                    TextTrimming="CharacterEllipsis"/>
-                    </RelativePanel>
+                        <StackPanel x:Name="CollectionDetailPanel"
+                                    Margin="0,2,0,0"
+                                    Spacing="3"
+                                    Visibility="{x:Bind common:Converters.VisibleIf(ShowCollectionDetails)}">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <RatingControl Value="{x:Bind CollectionRatingStars}"
+                                               MaxRating="5"
+                                               IsReadOnly="True"
+                                               IsClearEnabled="False"
+                                               Visibility="{x:Bind common:Converters.CollapsedIfZero(CollectionRating)}"/>
+                                <TextBlock Text="未评分"
+                                           Foreground="{StaticResource BangumiPinkBrush}"
+                                           VerticalAlignment="Center"
+                                           Visibility="{x:Bind common:Converters.CollapsedIfNotZero(CollectionRating)}"/>
+                                <TextBlock Text="{x:Bind CollectionUpdatedAtText}"
+                                           Foreground="Gray"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <Border Padding="8,5"
+                                    Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
+                                    Visibility="{x:Bind common:Converters.CollapsedIfNullOrEmpty(CollectionCommentPreview)}">
+                                <TextBlock Text="{x:Bind CollectionCommentPreview}"
+                                           TextWrapping="Wrap"
+                                           MaxLines="2"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{ThemeResource ApplicationForegroundThemeBrush}"/>
+                            </Border>
+                            <TextBlock Text="{x:Bind CollectionTagsText}"
+                                       TextWrapping="Wrap"
+                                       MaxLines="2"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{StaticResource BangumiPinkBrush}"
+                                       Visibility="{x:Bind common:Converters.CollapsedIfNullOrEmpty(CollectionTagsText)}"/>
+                        </StackPanel>
+                        </StackPanel>
+                    </Grid>
                 </UserControl>
             </DataTemplate>
 
             <DataTemplate x:Key="ZoomedInGroupHeaderTemplate" x:DataType="data:Collection">
-                <TextBlock Foreground="{ThemeResource ApplicationForegroundThemeBrush}"
-                           Style="{StaticResource SubtitleTextBlockStyle}">
-                    <Run Text="{x:Bind Status.Name}"/>
-                    <Run Text="("/><Run Text="{x:Bind Count}"/><Run Text=")"/>
-                </TextBlock>
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,4">
+                    <TextBlock Foreground="{ThemeResource ApplicationForegroundThemeBrush}"
+                               VerticalAlignment="Center"
+                               Style="{StaticResource SubtitleTextBlockStyle}">
+                        <Run Text="{x:Bind Status.Name}"/>
+                        <Run Text="("/><Run Text="{x:Bind Count}"/><Run Text=")"/>
+                    </TextBlock>
+                    <Button Content="{x:Bind ActionLabel}"
+                            Tag="{x:Bind Status.Id}"
+                            Click="CollectionGroupAction_Click"
+                            Padding="8,2"
+                            MinHeight="28"/>
+                </StackPanel>
             </DataTemplate>
 
             <DataTemplate x:Key="ZoomedOutTemplate" x:DataType="wuxdata:ICollectionViewGroup">
@@ -125,6 +171,11 @@
     </Page.Resources>
 
     <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup>
                 <VisualState x:Name="Narrow">
@@ -150,7 +201,24 @@
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
 
-        <SemanticZoom Name="CollectionSemanticZoom" >
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="12,6,170,4"
+                    Visibility="{x:Bind common:Converters.VisibleIf(ViewModel.IsDetailView), Mode=OneWay}">
+            <TextBox x:Name="DetailSearchBox" Width="260" PlaceholderText="搜索名称、吐槽或标签"
+                     IsEnabled="{x:Bind common:Converters.Not(ViewModel.IsUpdating), Mode=OneWay}"
+                     TextChanged="DetailSearchBox_TextChanged"/>
+            <ComboBox x:Name="DetailFilterComboBox" Width="130" SelectedIndex="0"
+                      IsEnabled="{x:Bind common:Converters.Not(ViewModel.IsUpdating), Mode=OneWay}"
+                      SelectionChanged="DetailOptions_SelectionChanged">
+                <ComboBoxItem Content="全部条目"/><ComboBoxItem Content="有评分"/><ComboBoxItem Content="有吐槽"/>
+            </ComboBox>
+            <ComboBox x:Name="DetailSortComboBox" Width="150" SelectedIndex="0"
+                      IsEnabled="{x:Bind common:Converters.Not(ViewModel.IsUpdating), Mode=OneWay}"
+                      SelectionChanged="DetailOptions_SelectionChanged">
+                <ComboBoxItem Content="默认顺序"/><ComboBoxItem Content="评分从高到低"/><ComboBoxItem Content="名称"/>
+            </ComboBox>
+        </StackPanel>
+
+        <SemanticZoom Name="CollectionSemanticZoom" Grid.Row="1">
             <SemanticZoom.ZoomedInView>
                 <controls:AdaptiveGridView x:Name="MyGridView" 
                                            ItemsSource="{x:Bind cvsGroups.View}" 
@@ -185,8 +253,16 @@
             </SemanticZoom.ZoomedOutView>
         </SemanticZoom>
 
+        <StackPanel Name="CollectionPager" Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,12" Visibility="{x:Bind ViewModel.PagerVisibility, Mode=OneWay}">
+            <Button Content="上一页" IsEnabled="{x:Bind ViewModel.HasPreviousPage, Mode=OneWay}" Click="PreviousPage_Click"/>
+            <TextBlock Text="{x:Bind ViewModel.PageLabel, Mode=OneWay}" VerticalAlignment="Center" Margin="12,0"/>
+            <Button Content="下一页" IsEnabled="{x:Bind ViewModel.HasNextPage, Mode=OneWay}" Click="NextPage_Click"/>
+        </StackPanel>
+
         <ComboBox Name="TypeCombobox" 
                   HorizontalAlignment="Right"
+                  VerticalAlignment="Top"
+                  Grid.Row="0"
                   SelectedIndex="{x:Bind ViewModel.SelectedIndex, Mode=TwoWay}"
                   Margin="0,4,16,0"
                   IsEnabled="{x:Bind common:Converters.Not(ViewModel.IsLoading), Mode=OneWay}"
@@ -198,12 +274,12 @@
             <ComboBoxItem Content="三次元" />
         </ComboBox>
 
-        <ProgressBar Name="MyProgressBar"
+        <ProgressBar Name="MyProgressBar" Grid.Row="0"
                      Visibility="{x:Bind ViewModel.IsUpdating, Mode=OneWay}"
                      IsIndeterminate="True"
                      VerticalAlignment="Top"/>
 
-        <Image Name="EmptyImage"
+        <Image Name="EmptyImage" Grid.Row="1"
                Width="200"
                Height="326"
                Visibility="{x:Bind common:Converters.CollapsedIfNotZero(ViewModel.SubjectCollection.Count),Mode=OneWay}"

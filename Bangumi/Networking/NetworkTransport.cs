@@ -1,0 +1,392 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using Bangumi.Helper;
+using Windows.Data.Json;
+using Windows.Foundation;
+using Windows.Security.Cryptography;
+using Windows.Storage.Streams;
+using Windows.Web.Http;
+using Windows.Web.Http.Filters;
+using Windows.UI.Xaml.Media.Imaging;
+
+namespace Bangumi.Networking
+{
+    public enum NetworkTransportMode
+    {
+        System = 0,
+        Ech = 1
+    }
+
+    public sealed class NetworkRequest
+    {
+        public Uri Uri { get; set; }
+        public string Method { get; set; } = "GET";
+        public IDictionary<string, string> Headers { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public byte[] Body { get; set; }
+        public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
+        public NetworkTransportMode Mode { get; set; } = NetworkTransportMode.System;
+    }
+
+    public sealed class NetworkResponse
+    {
+        public int StatusCode { get; internal set; }
+        public IDictionary<string, string> Headers { get; internal set; }
+        public byte[] Body { get; internal set; }
+        public bool IsSuccessStatusCode => StatusCode >= 200 && StatusCode <= 299;
+    }
+
+    public interface INetworkTransport
+    {
+        Task<NetworkResponse> SendAsync(NetworkRequest request, CancellationToken cancellationToken = default(CancellationToken));
+    }
+
+    /// <summary>Selects the configured Bangumi request path without automatic fallback.</summary>
+    public static class SelectedNetworkTransport
+    {
+        public static bool IsEchEnabled
+        {
+            get
+            {
+#if BANGUMI_ECH_X64
+                return SettingHelper.UseEchForBangumiNetwork;
+#else
+                return false;
+#endif
+            }
+        }
+
+        public static Task<NetworkResponse> SendAsync(NetworkRequest request, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            request.Mode = IsEchEnabled ? NetworkTransportMode.Ech : NetworkTransportMode.System;
+#if BANGUMI_ECH_X64
+            if (request.Mode == NetworkTransportMode.Ech)
+                return new EchNetworkTransport().SendAsync(request, cancellationToken);
+#endif
+            return new SystemNetworkTransport().SendAsync(request, cancellationToken);
+        }
+    }
+
+    public static class NetworkImageLoader
+    {
+        private sealed class SharedImageDownload
+        {
+            public CancellationTokenSource Cancellation { get; } = new CancellationTokenSource();
+            public Task<byte[]> Task { get; set; }
+            public int Subscribers { get; set; }
+        }
+
+        private static readonly object DownloadsLock = new object();
+        private static readonly Dictionary<string, SharedImageDownload> Downloads = new Dictionary<string, SharedImageDownload>(StringComparer.Ordinal);
+
+        public static async Task<BitmapImage> LoadBitmapAsync(Uri uri, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (uri == null) throw new ArgumentNullException(nameof(uri));
+            if (!SelectedNetworkTransport.IsEchEnabled)
+                return new BitmapImage { UriSource = uri };
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var key = uri.AbsoluteUri;
+            SharedImageDownload download;
+            lock (DownloadsLock)
+            {
+                if (Downloads.TryGetValue(key, out download) && download.Cancellation.IsCancellationRequested)
+                {
+                    Downloads.Remove(key);
+                    download = null;
+                }
+                if (download == null)
+                {
+                    download = new SharedImageDownload();
+                    var captured = download;
+                    captured.Task = DownloadImageBytesAsync(uri, captured.Cancellation.Token);
+                    Downloads[key] = captured;
+                }
+                download.Subscribers++;
+            }
+
+            try
+            {
+                var bytes = await AwaitWithCancellation(download.Task, cancellationToken);
+                var image = new BitmapImage();
+                using (var stream = new InMemoryRandomAccessStream())
+                {
+                    await stream.WriteAsync(CryptographicBuffer.CreateFromByteArray(bytes));
+                    stream.Seek(0);
+                    await image.SetSourceAsync(stream);
+                }
+                return image;
+            }
+            finally
+            {
+                lock (DownloadsLock)
+                {
+                    download.Subscribers--;
+                    if (download.Subscribers == 0)
+                    {
+                        if (!download.Task.IsCompleted) download.Cancellation.Cancel();
+                        SharedImageDownload current;
+                        if (download.Task.IsCompleted && Downloads.TryGetValue(key, out current) && ReferenceEquals(current, download))
+                            Downloads.Remove(key);
+                    }
+                }
+            }
+        }
+
+        private static async Task<byte[]> DownloadImageBytesAsync(Uri uri, CancellationToken cancellationToken)
+        {
+            var response = await SelectedNetworkTransport.SendAsync(new NetworkRequest
+            {
+                Uri = uri,
+                Method = "GET",
+                Headers = new Dictionary<string, string> { ["Accept"] = "image/*" },
+                Timeout = TimeSpan.FromSeconds(30)
+            }, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"Image request failed with HTTP {response.StatusCode}.");
+            return response.Body ?? Array.Empty<byte>();
+        }
+
+        private static async Task<T> AwaitWithCancellation<T>(Task<T> task, CancellationToken cancellationToken)
+        {
+            if (!cancellationToken.CanBeCanceled) return await task.ConfigureAwait(false);
+            var canceled = new TaskCompletionSource<bool>();
+            using (cancellationToken.Register(() => canceled.TrySetResult(true)))
+            {
+                if (await Task.WhenAny(task, canceled.Task).ConfigureAwait(false) != task)
+                    throw new OperationCanceledException(cancellationToken);
+            }
+            return await task.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>System UWP HTTP stack implementation retained for normal TLS and unsupported architectures.</summary>
+    public sealed class SystemNetworkTransport : INetworkTransport
+    {
+        private static byte[] BufferToBytes(IBuffer buffer)
+        {
+            byte[] bytes;
+            CryptographicBuffer.CopyToByteArray(buffer, out bytes);
+            return bytes;
+        }
+
+        public async Task<NetworkResponse> SendAsync(NetworkRequest request, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            if (request.Uri == null) throw new ArgumentException("A request URI is required.", nameof(request));
+            var filter = new HttpBaseProtocolFilter { AllowAutoRedirect = false, AutomaticDecompression = false };
+            filter.CacheControl.ReadBehavior = HttpCacheReadBehavior.NoCache;
+            filter.CacheControl.WriteBehavior = HttpCacheWriteBehavior.NoCache;
+            using (var client = new HttpClient(filter))
+            using (var message = new HttpRequestMessage(new HttpMethod(request.Method ?? "GET"), request.Uri))
+            {
+                foreach (var pair in request.Headers ?? new Dictionary<string, string>())
+                {
+                    if (!message.Headers.TryAppendWithoutValidation(pair.Key, pair.Value ?? string.Empty))
+                        throw new ArgumentException("Invalid request header: " + pair.Key, nameof(request));
+                }
+                if (request.Body != null && request.Body.Length != 0)
+                {
+                    var buffer = CryptographicBuffer.CreateFromByteArray(request.Body);
+                    message.Content = new HttpBufferContent(buffer);
+                }
+
+                var timeoutTask = request.Timeout > TimeSpan.Zero ? Task.Delay(request.Timeout) : Task.Delay(Timeout.Infinite);
+                var sendTask = client.SendRequestAsync(message, HttpCompletionOption.ResponseContentRead).AsTask(cancellationToken);
+                var completed = await Task.WhenAny(sendTask, timeoutTask).ConfigureAwait(false);
+                if (completed != sendTask)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    client.Dispose();
+                    throw new TimeoutException("HTTP request timed out.");
+                }
+                using (var response = await sendTask.ConfigureAwait(false))
+                {
+                    var content = await response.Content.ReadAsBufferAsync().AsTask(cancellationToken).ConfigureAwait(false);
+                    var bytes = BufferToBytes(content);
+                    var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var pair in response.Headers) headers[pair.Key] = pair.Value;
+                    foreach (var pair in response.Content.Headers) headers[pair.Key] = pair.Value;
+                    return new NetworkResponse { StatusCode = (int)response.StatusCode, Headers = headers, Body = bytes };
+                }
+            }
+        }
+
+    }
+
+#if BANGUMI_ECH_X64
+    /// <summary>Thin x64 native ECH transport facade.</summary>
+    public sealed class EchNetworkTransport : INetworkTransport
+    {
+        private static readonly SemaphoreSlim EchRequestSlots = new SemaphoreSlim(6, 6);
+
+        private static byte[] BufferToBytes(IBuffer buffer)
+        {
+            byte[] bytes;
+            CryptographicBuffer.CopyToByteArray(buffer, out bytes);
+            return bytes;
+        }
+
+        public async Task<NetworkResponse> SendAsync(NetworkRequest request, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            if (request.Uri == null) throw new ArgumentException("A request URI is required.", nameof(request));
+            if (!string.Equals(request.Uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) throw new NotSupportedException("The native ECH transport accepts HTTPS requests only.");
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (request.Mode == NetworkTransportMode.System) return await new SystemNetworkTransport().SendAsync(request, cancellationToken).ConfigureAwait(false);
+            var totalTimer = Stopwatch.StartNew();
+            var queueTimeout = request.Timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(30) : request.Timeout;
+            if (queueTimeout > TimeSpan.FromSeconds(300)) queueTimeout = TimeSpan.FromSeconds(300);
+            using (var queueCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                queueCancellation.CancelAfter(queueTimeout);
+                try
+                {
+                    await EchRequestSlots.WaitAsync(queueCancellation.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new TimeoutException("ECH request timed out while waiting for a transport slot.");
+                }
+            }
+            try
+            {
+                return await SendEchCoreAsync(request, cancellationToken, totalTimer).ConfigureAwait(false);
+            }
+            finally
+            {
+                EchRequestSlots.Release();
+            }
+        }
+
+        private async Task<NetworkResponse> SendEchCoreAsync(NetworkRequest request, CancellationToken cancellationToken, Stopwatch totalTimer)
+        {
+            var headers = new JsonObject();
+            foreach (var pair in request.Headers ?? new Dictionary<string, string>())
+                headers.Add(pair.Key, JsonValue.CreateStringValue(pair.Value ?? string.Empty));
+            IBuffer bodyBuffer = request.Body == null || request.Body.Length == 0
+                ? CryptographicBuffer.CreateFromByteArray(Array.Empty<byte>())
+                : CryptographicBuffer.CreateFromByteArray(request.Body);
+            var timeout = request.Timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(30) : request.Timeout;
+            var timeoutTicks = timeout.Ticks;
+            if (timeoutTicks > TimeSpan.FromSeconds(300).Ticks) timeoutTicks = TimeSpan.FromSeconds(300).Ticks;
+
+            var diagnosticId = Guid.NewGuid().ToString("N").Substring(0, 8);
+            Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] START {request.Method} {request.Uri.GetLeftPart(UriPartial.Path)}");
+            var native = new Bangumi.Network.Native.EchHttpClient();
+            var requestMethod = request.Method ?? "GET";
+            var excludedIp = string.Empty;
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var attemptTimeoutTicks = timeoutTicks - totalTimer.Elapsed.Ticks;
+                if (attemptTimeoutTicks <= 0 || (attempt != 0 && attemptTimeoutTicks <= TimeSpan.FromSeconds(1).Ticks))
+                    throw new TimeoutException("ECH request timed out before another native attempt could start.");
+                var jsonText = await SendNativeAttemptAsync(native, request, requestMethod, headers, bodyBuffer, attemptTimeoutTicks, excludedIp, cancellationToken, diagnosticId, totalTimer).ConfigureAwait(false);
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] CANCELED by caller. CSHARP_TOTAL_ELAPSED_MS={totalTimer.ElapsedMilliseconds}");
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+                var result = JsonObject.Parse(jsonText);
+                WriteNativeEchLogs(result, diagnosticId);
+                var succeeded = result.GetNamedBoolean("ok", false);
+                Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] END ok={succeeded}" +
+                    (succeeded ? string.Empty : " error=" + result.GetNamedString("error", "Native ECH request failed.")));
+                if (!succeeded)
+                {
+                    var hresult = unchecked((uint)result.GetNamedNumber("hresult", 0));
+                    var win32Error = (uint)result.GetNamedNumber("win32Error", 0);
+                    var phase = result.GetNamedString("phase", "unknown");
+                    var elapsedMs = result.GetNamedNumber("elapsedMs", 0);
+                    var canceled = result.GetNamedBoolean("canceled", false);
+                    var failedIp = result.GetNamedString("failedIp", string.Empty);
+                    if (attempt == 0 && totalTimer.Elapsed.Ticks < timeoutTicks - TimeSpan.FromSeconds(1).Ticks && IsRetryableReadFailure(requestMethod, phase, win32Error, result.GetNamedString("error", string.Empty)) && !string.IsNullOrEmpty(failedIp))
+                    {
+                        excludedIp = failedIp;
+                        Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] RETRY read failure via alternate IP; previous IP={failedIp}");
+                        continue;
+                    }
+                    Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] FAILURE phase={phase} HRESULT=0x{hresult:X8} Win32Error={win32Error} canceled={canceled} elapsedMs={elapsedMs:0}");
+                    Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] CSHARP_TOTAL_ELAPSED_MS={totalTimer.ElapsedMilliseconds}");
+                    throw new InvalidOperationException(result.GetNamedString("error", "Native ECH request failed."));
+                }
+
+                var responseHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var pair in result.GetNamedObject("headers")) responseHeaders[pair.Key] = pair.Value.GetString();
+                var encodedBody = result.GetNamedString("bodyBase64", string.Empty);
+                var responseBody = encodedBody.Length == 0
+                    ? Array.Empty<byte>()
+                    : BufferToBytes(CryptographicBuffer.DecodeFromBase64String(encodedBody));
+                Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] CSHARP_TOTAL_ELAPSED_MS={totalTimer.ElapsedMilliseconds}");
+                return new NetworkResponse
+                {
+                    StatusCode = (int)result.GetNamedNumber("statusCode"),
+                    Headers = responseHeaders,
+                    Body = responseBody
+                };
+            }
+            throw new InvalidOperationException("The ECH request retry loop ended without a response.");
+        }
+
+        private static async Task<string> SendNativeAttemptAsync(Bangumi.Network.Native.EchHttpClient native, NetworkRequest request, string method, JsonObject headers, IBuffer bodyBuffer, long timeoutTicks, string excludedIp, CancellationToken cancellationToken, string diagnosticId, Stopwatch totalTimer)
+        {
+            var operation = native.SendAsync(request.Uri.AbsoluteUri, method, headers.Stringify(), bodyBuffer, true, TimeSpan.FromTicks(timeoutTicks), excludedIp);
+            using (cancellationToken.Register(() => operation.Cancel()))
+            {
+                try
+                {
+                    return await operation.AsTask(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] CANCELED by caller. CSHARP_TOTAL_ELAPSED_MS={totalTimer.ElapsedMilliseconds}");
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] Native operation threw: {exception} CSHARP_TOTAL_ELAPSED_MS={totalTimer.ElapsedMilliseconds}");
+                    throw;
+                }
+            }
+        }
+
+        private static bool IsRetryableReadFailure(string method, string phase, uint win32Error, string error)
+        {
+            if (!string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) && !string.Equals(method, "HEAD", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!string.Equals(phase, "HTTP_RESPONSE_HEADERS", StringComparison.Ordinal) && !string.Equals(phase, "HTTP_RESPONSE_BODY", StringComparison.Ordinal)) return false;
+            if (win32Error == 10060) return true;
+            return error.IndexOf("read failed", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                error.IndexOf("ended before", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                error.IndexOf("incomplete", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static void WriteNativeEchLogs(JsonObject result, string diagnosticId)
+        {
+#if DEBUG
+            try
+            {
+                if (!result.ContainsKey("logs"))
+                {
+                    Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] Native response had no logs array.");
+                    return;
+                }
+                var logs = result.GetNamedArray("logs");
+                Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] Native transport returned {logs.Count} log entries.");
+                foreach (var entry in logs)
+                {
+                    Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] {entry.GetString()}");
+                }
+            }
+            catch (Exception exception)
+            {
+                Debug.WriteLine($"[Bangumi.ECH:{diagnosticId}] Unable to read native logs: {exception.Message}");
+            }
+#endif
+        }
+    }
+#endif
+}

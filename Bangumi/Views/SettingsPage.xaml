@@ -20,6 +20,22 @@
                 <ScrollViewer>
                     <StackPanel Padding="12,10">
 
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.ShowNsfwSubject, Mode=OneWay}"
+                                      IsEnabled="{x:Bind ViewModel.IsNsfwPreferenceControlEnabled, Mode=OneWay}"
+                                      Toggled="ShowNsfwSubject_Toggled"
+                                      OnContent="显示"
+                                      OffContent="隐藏">
+                            <ToggleSwitch.Header>
+                                <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
+                                           Text="显示受限（R18）条目内容"
+                                           Margin="0,4,0,0"
+                                           TextWrapping="Wrap" />
+                            </ToggleSwitch.Header>
+                        </ToggleSwitch>
+                        <TextBlock Text="{x:Bind ViewModel.NsfwPreferenceStatus, Mode=OneWay}"
+                                   Margin="0,0,0,10"
+                                   TextWrapping="Wrap" />
+
                         <!-- 看过逻辑 -->
                         <ToggleSwitch IsOn="{x:Bind ViewModel.EpsBatch, Mode=TwoWay}" >
                             <ToggleSwitch.Header>
@@ -81,6 +97,21 @@
                        Margin="0">
                 <ScrollViewer>
                     <StackPanel Padding="12,10">
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.UseEchForBangumiNetwork, Mode=TwoWay}"
+                                      IsEnabled="{x:Bind ViewModel.IsEchForBangumiNetworkSupported, Mode=OneWay}"
+                                      OnContent="ECH 直连"
+                                      OffContent="系统网络">
+                            <ToggleSwitch.Header>
+                                <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
+                                           Text="Bangumi API 与图片网络方式（仅 x64 支持 ECH）"
+                                           Margin="0,4,0,0"
+                                           TextWrapping="Wrap" />
+                            </ToggleSwitch.Header>
+                        </ToggleSwitch>
+                        <TextBlock Text="适用于 Bangumi 查询、收藏与进度修改及图片加载。登录和 Token 请求仍使用系统网络；ECH 失败时不会自动回退。"
+                                   Margin="0,0,0,10"
+                                   TextWrapping="Wrap" />
+
                         <!-- 使用BangumiData -->
                         <ToggleSwitch IsOn="{x:Bind ViewModel.UseBangumiData, Mode=TwoWay}" >
                             <ToggleSwitch.Header>

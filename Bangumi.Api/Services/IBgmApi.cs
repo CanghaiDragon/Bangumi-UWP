@@ -10,8 +10,12 @@ namespace Bangumi.Api.Services
         Task<User> User(int userId);
         Task<List<Watching>> Watching();
         Task<CollectionE> Collections(SubjectType subjectType);
+        Task<CollectionE> Collections(SubjectType subjectType, bool refresh);
+        Task<Collection> Collections(SubjectType subjectType, CollectionStatusType status, int offset, int limit);
         Task<SubjectLarge> Subject(string subjectId);
         Task<SubjectLarge> SubjectEp(string subjectId);
+        Task<UserPrivacy> GetPrivacyAsync();
+        Task<UserPrivacy> UpdateShowNsfwSubjectAsync(bool enabled);
         Task<CollectionStatusE> Status(string subjectId);
         Task<Dictionary<string, CollectionStatus>> Status(IEnumerable<string> subjectIds);
         Task<Progress> Progress(string subject_id);

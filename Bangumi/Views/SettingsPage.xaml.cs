@@ -19,6 +19,14 @@ namespace Bangumi.Views
             InitializeComponent();
         }
 
+        private async void ShowNsfwSubject_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (sender is ToggleSwitch toggle && ViewModel.IsNsfwPreferenceControlEnabled)
+            {
+                await ViewModel.SaveShowNsfwSubjectAsync(toggle.IsOn);
+            }
+        }
+
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);

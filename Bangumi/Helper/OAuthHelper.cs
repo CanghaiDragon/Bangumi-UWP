@@ -18,7 +18,7 @@ namespace Bangumi.Helper
         {
             try
             {
-                string url = $"{BgmOAuth.OAuthHOST}/authorize?client_id={BangumiApi.BgmOAuth.ClientId}&response_type=code";
+                string url = $"{BgmOAuth.OAuthHOST}/authorize?client_id={BangumiApi.BgmOAuth.ClientId}&response_type=code&scope=read%3Auser%20write%3Auser";
 
                 Uri startUri = new Uri(url);
                 // When using the desktop flow, the success code is displayed in the html title of this end uri

@@ -30,6 +30,9 @@ namespace Bangumi.Common
         public static Visibility CollapsedIf(bool value) =>
             value ? Visibility.Collapsed : Visibility.Visible;
 
+        public static Visibility VisibleIf(bool value) =>
+            value ? Visibility.Visible : Visibility.Collapsed;
+
         /// <summary>
         /// Returns Visibility.Collapsed if the specified value is equal to target; otherwise, returns Visibility.Visible.
         /// </summary>

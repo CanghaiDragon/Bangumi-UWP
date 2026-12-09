@@ -65,7 +65,8 @@
                                     <Run Text="时长："/><Run Text="{x:Bind Duration}"/>
                                 </TextBlock>
                                 <MenuFlyoutSeparator Padding="0,6"/>
-                                <HyperlinkButton NavigateUri="{x:Bind Url}"
+                                <HyperlinkButton NavigateUri="{x:Bind UrlUri}"
+                                                 Visibility="{x:Bind common:Converters.CollapsedIfNull(UrlUri)}"
                                                  Padding="0">
                                     <TextBlock>
                                         <Run Text="讨论"/>
@@ -156,7 +157,7 @@
                   ItemTemplate="{StaticResource EpTemplate}">
             <GridView.Header>
                 <RelativePanel Margin="0,0,8,4">
-                    <controls:ImageEx Name="BangumiImage" 
+                    <local:BangumiImageEx Name="BangumiImage"
                                       IsCacheEnabled="True"
                                       CacheMode="BitmapCache"
                                       Source="{x:Bind ViewModel.ImageSource, Mode=OneWay}"

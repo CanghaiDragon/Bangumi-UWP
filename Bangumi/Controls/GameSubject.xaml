@@ -87,7 +87,7 @@
         <!-- 书籍条目使用 -->
         <ScrollViewer>
             <RelativePanel Margin="8,8,16,48">
-                <controls:ImageEx Name="BangumiImage" 
+                <local:BangumiImageEx Name="BangumiImage"
                                   IsCacheEnabled="True"
                                   CacheMode="BitmapCache"
                                   Source="{x:Bind ViewModel.ImageSource, Mode=OneWay}"

@@ -52,6 +52,41 @@ namespace Bangumi.Views
             this.Frame.Navigate(typeof(EpisodePage), selectedItem.SubjectId, new DrillInNavigationTransitionInfo());
         }
 
+        private async void PreviousPage_Click(object sender, RoutedEventArgs e) => await ViewModel.ChangePageAsync(-1);
+
+        private async void NextPage_Click(object sender, RoutedEventArgs e) => await ViewModel.ChangePageAsync(1);
+
+        private async void DetailSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            await ApplyDetailOptionsAsync();
+        }
+
+        private async void DetailOptions_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            await ApplyDetailOptionsAsync();
+        }
+
+        private async Task ApplyDetailOptionsAsync()
+        {
+            if (!ViewModel.IsDetailView || DetailSearchBox == null || DetailFilterComboBox == null || DetailSortComboBox == null)
+            {
+                return;
+            }
+
+            await ViewModel.ApplyDetailOptionsAsync(
+                DetailSearchBox.Text,
+                DetailFilterComboBox.SelectedIndex,
+                DetailSortComboBox.SelectedIndex);
+        }
+
+        private async void CollectionGroupAction_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.Tag is CollectionStatusType status)
+            {
+                await ViewModel.ToggleGroupViewAsync(status);
+            }
+        }
+
         // 更新条目收藏状态
         private async void UpdateCollectionStatusMenuFlyoutItem_Click(object sender, RoutedEventArgs e)
         {

@@ -8,6 +8,9 @@ namespace Bangumi.Api.Models
     /// </summary>
     public class Rating
     {
+        [JsonPropertyName("rank")]
+        public int Rank { get; set; }
+
         /// <summary>
         /// 总评分人数
         /// </summary>
@@ -32,7 +35,8 @@ namespace Bangumi.Api.Models
             }
 
             Rating r = (Rating)obj;
-            return Total == r.Total &&
+            return Rank == r.Rank &&
+                   Total == r.Total &&
                    Score == r.Score &&
                    Count.EqualsExT(r.Count);
         }

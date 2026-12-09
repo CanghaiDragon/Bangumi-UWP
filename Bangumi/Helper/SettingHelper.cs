@@ -6,6 +6,7 @@ namespace Bangumi.Helper
     internal static class SettingHelper
     {
         private static readonly ApplicationDataContainer LocalSettings = ApplicationData.Current.LocalSettings;
+        public static event System.EventHandler BangumiNetworkModeChanged;
 
         private static bool Get([CallerMemberName]string key = null)
         {
@@ -33,6 +34,16 @@ namespace Bangumi.Helper
         {
             set => Set(value);
             get => Get();
+        }
+
+        public static bool UseEchForBangumiNetwork
+        {
+            set
+            {
+                Set(value, "UseEchForCalendar");
+                BangumiNetworkModeChanged?.Invoke(null, System.EventArgs.Empty);
+            }
+            get => Get("UseEchForCalendar");
         }
 
         public static bool UseBangumiData

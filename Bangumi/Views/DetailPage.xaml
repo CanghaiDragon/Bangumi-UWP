@@ -10,6 +10,7 @@
     xmlns:viewmodel="using:Bangumi.ViewModels"
     xmlns:data="using:Bangumi.Api.Models"
     xmlns:controls="using:Microsoft.Toolkit.Uwp.UI.Controls"
+    xmlns:appcontrols="using:Bangumi.Controls"
     xmlns:controls1="using:Bangumi.Controls"
     mc:Ignorable="d"
     NavigationCacheMode="Disabled"
@@ -27,7 +28,7 @@
                                CornerRadius="2"
                                Padding="5"
                                Background="Transparent">
-                    <controls:ImageEx Name="CrtImage" 
+                    <appcontrols:BangumiImageEx Name="CrtImage"
                                       Source="{x:Bind Images.Grid}"
                                       Width="75"
                                       Height="75"
@@ -71,7 +72,7 @@
                                CornerRadius="2"
                                Padding="5"
                                Background="Transparent">
-                    <controls:ImageEx Name="StaffImage" 
+                    <appcontrols:BangumiImageEx Name="StaffImage"
                                       Source="{x:Bind Images.Grid}"
                                       Width="75"
                                       Height="75"
@@ -112,7 +113,7 @@
                                Padding="5"
                                BorderBrush="{ThemeResource SystemControlBackgroundListLowRevealBorderBrush}"
                                Background="Transparent">
-                    <controls:ImageEx Name="UserImage" 
+                    <appcontrols:BangumiImageEx Name="UserImage"
                                       Source="{x:Bind User.Avatar.Small}"
                                       Width="32"
                                       Height="32"

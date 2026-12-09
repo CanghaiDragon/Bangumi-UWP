@@ -5,6 +5,25 @@ namespace Bangumi.Api.Models
 {
     public class EpisodeWithEpStatus : Episode, INotifyPropertyChanged
     {
+        /// <summary>
+        /// Absolute discussion link for XAML controls. Some API records omit the URL;
+        /// expose null instead of letting XAML attempt an invalid string-to-Uri conversion.
+        /// </summary>
+        public System.Uri UrlUri
+        {
+            get
+            {
+                if (!System.Uri.TryCreate(Url, System.UriKind.Absolute, out var uri))
+                {
+                    return null;
+                }
+
+                return uri.Scheme == System.Uri.UriSchemeHttp || uri.Scheme == System.Uri.UriSchemeHttps
+                    ? uri
+                    : null;
+            }
+        }
+
         public event PropertyChangedEventHandler PropertyChanged;
         private void OnPropertyChanged([CallerMemberName]string propertyName = "")
         {

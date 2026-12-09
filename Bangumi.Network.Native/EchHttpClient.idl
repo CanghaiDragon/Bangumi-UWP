@@ -1,0 +1,15 @@
+namespace Bangumi.Network.Native
+{
+    runtimeclass EchHttpClient
+    {
+        EchHttpClient();
+        Windows.Foundation.IAsyncOperation<String> SendAsync(
+            String url,
+            String method,
+            String headersJson,
+            Windows.Storage.Streams.IBuffer body,
+            Boolean enableEch,
+            Windows.Foundation.TimeSpan timeout,
+            String excludedIp);
+    }
+}
