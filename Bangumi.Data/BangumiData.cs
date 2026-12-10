@@ -250,8 +250,10 @@ namespace Bangumi.Data
                     }
                     catch (Exception e)
                     {
+#if BANGUMI_DEBUG_OUTPUT
                         Debug.WriteLine("获取seasonId失败");
                         Debug.WriteLine(e.Message);
+#endif
                         break;
                     }
                 }
@@ -337,7 +339,9 @@ namespace Bangumi.Data
             }
             catch (Exception e)
             {
+#if BANGUMI_DEBUG_OUTPUT
                 Debug.WriteLine(e.Message);
+#endif
                 return string.Empty;
             }
         }
@@ -388,7 +392,9 @@ namespace Bangumi.Data
             }
             catch (Exception e)
             {
+#if BANGUMI_DEBUG_OUTPUT
                 Debug.WriteLine(e.Message);
+#endif
                 return false;
             }
         }

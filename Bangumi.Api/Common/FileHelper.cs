@@ -94,7 +94,7 @@ namespace Bangumi.Api.Common
             }
             catch (Exception e)
             {
-                Debug.WriteLine(e);
+                DebugOutput.WriteLine(e);
             }
         }
 
@@ -121,7 +121,7 @@ namespace Bangumi.Api.Common
             }
             catch (Exception e)
             {
-                Debug.WriteLine(e);
+                DebugOutput.WriteLine(e);
                 return string.Empty;
             }
         }
@@ -148,7 +148,7 @@ namespace Bangumi.Api.Common
             }
             catch (Exception e)
             {
-                Debug.WriteLine(e);
+                DebugOutput.WriteLine(e);
                 return 0;
             }
         }

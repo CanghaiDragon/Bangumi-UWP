@@ -1,6 +1,8 @@
 ﻿using Bangumi.Api;
 using Bangumi.Api.Models;
 using Bangumi.ViewModels;
+using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using Windows.Devices.Input;
 using Windows.UI.Input;
@@ -44,6 +46,27 @@ namespace Bangumi.Views
                 ViewModel.PopulateSubjectCollectionFromCache();
                 await ViewModel.PopulateSubjectCollectionAsync();
             }
+            UpdateZoomedOutItems();
+        }
+
+        private void UpdateZoomedOutItems()
+        {
+            if (ViewModel.IsDetailView)
+            {
+                ZoomedOutListView.ItemsSource = ViewModel.PageNumbers;
+                ZoomedOutListView.ItemTemplate = (DataTemplate)Resources["PageNumberZoomedOutTemplate"];
+#if DEBUG
+                Debug.WriteLine($"[Collection.PageIndex] ZOOMED_OUT_SOURCE kind=pages count={ViewModel.PageNumbers.Count} currentPage={ViewModel.SelectedPage + 1}");
+#endif
+            }
+            else
+            {
+                ZoomedOutListView.ItemsSource = cvsGroups.View.CollectionGroups;
+                ZoomedOutListView.ItemTemplate = (DataTemplate)Resources["ZoomedOutTemplate"];
+#if DEBUG
+                Debug.WriteLine($"[Collection.PageIndex] ZOOMED_OUT_SOURCE kind=groups count={cvsGroups.View.CollectionGroups.Count}");
+#endif
+            }
         }
 
         private void GridView_ItemClick(object sender, ItemClickEventArgs e)
@@ -55,6 +78,74 @@ namespace Bangumi.Views
         private async void PreviousPage_Click(object sender, RoutedEventArgs e) => await ViewModel.ChangePageAsync(-1);
 
         private async void NextPage_Click(object sender, RoutedEventArgs e) => await ViewModel.ChangePageAsync(1);
+
+        private async void DirectGoToPage_Click(object sender, RoutedEventArgs e)
+        {
+            if (!int.TryParse(DirectPageNumberTextBox.Text, out var pageNumber) || pageNumber < 1 || pageNumber > ViewModel.PageCount)
+            {
+                DirectPageNumberTextBox.SelectAll();
+                DirectPageNumberTextBox.Focus(FocusState.Programmatic);
+                return;
+            }
+            await ViewModel.GoToPageAsync(pageNumber);
+            DirectPageNumberTextBox.Text = string.Empty;
+            MainPage.RootPage.PageStatusChanged();
+        }
+
+        private async void CollectionSemanticZoom_ViewChangeStarted(object sender, SemanticZoomViewChangedEventArgs e)
+        {
+            var sourceItem = e.SourceItem?.Item;
+#if DEBUG
+            Debug.WriteLine($"[Collection.PageIndex] VIEW_CHANGE_STARTED sourceZoomedIn={e.IsSourceZoomedInView} sourceType={sourceItem?.GetType().FullName ?? "<null>"} sourceValue={sourceItem ?? "<null>"} selectedPage={ViewModel.SelectedPage + 1} pageCount={ViewModel.PageCount} updating={ViewModel.IsUpdating}");
+#endif
+            if (e.IsSourceZoomedInView || !ViewModel.IsDetailView) return;
+
+            var pageNumber = sourceItem is int sourcePageNumber
+                ? sourcePageNumber
+                : ZoomedOutListView.SelectedItem is int selectedPageNumber ? selectedPageNumber : 0;
+            if (pageNumber < 1 || pageNumber > ViewModel.PageCount)
+            {
+#if DEBUG
+                Debug.WriteLine($"[Collection.PageIndex] PAGE_SELECTION_IGNORED sourceValue={sourceItem ?? "<null>"} selectedItem={ZoomedOutListView.SelectedItem ?? "<null>"} reason=page_not_resolved");
+#endif
+                return;
+            }
+
+            var visibleCollection = ViewModel.PagedSubjectCollection.Count == 0 ? null : ViewModel.PagedSubjectCollection[0];
+            var firstVisibleItem = visibleCollection?.Items?.Count > 0 ? visibleCollection.Items[0] : null;
+            if (firstVisibleItem != null && e.DestinationItem != null)
+                e.DestinationItem.Item = firstVisibleItem;
+
+#if DEBUG
+            Debug.WriteLine($"[Collection.PageIndex] PAGE_SELECTION_RESOLVED page={pageNumber} destinationSeed={(firstVisibleItem == null ? "<none>" : firstVisibleItem.SubjectId.ToString())}");
+#endif
+            var pageNavigation = ViewModel.GoToPageAsync(pageNumber);
+#if DEBUG
+            Debug.WriteLine($"[Collection.PageIndex] PAGE_NAVIGATION_STARTED page={pageNumber} selectedPage={ViewModel.SelectedPage + 1}");
+#endif
+            await pageNavigation;
+#if DEBUG
+            Debug.WriteLine($"[Collection.PageIndex] PAGE_NAVIGATION_FINISHED requestedPage={pageNumber} selectedPage={ViewModel.SelectedPage + 1} pageCount={ViewModel.PageCount} zoomedIn={CollectionSemanticZoom.IsZoomedInViewActive} updating={ViewModel.IsUpdating}");
+#endif
+            MainPage.RootPage.PageStatusChanged();
+        }
+
+        private void PageSelectionRow_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+#if DEBUG
+            Debug.WriteLine($"[Collection.PageIndex] ROW_TAPPED detail={ViewModel.IsDetailView} zoomedIn={CollectionSemanticZoom.IsZoomedInViewActive} selectedPage={ViewModel.SelectedPage + 1} pageCount={ViewModel.PageCount}");
+#endif
+            if (ViewModel.IsDetailView)
+                CollectionSemanticZoom.IsZoomedInViewActive = false;
+#if DEBUG
+            Debug.WriteLine($"[Collection.PageIndex] ZOOM_OUT_REQUEST zoomedIn={CollectionSemanticZoom.IsZoomedInViewActive}");
+#endif
+        }
+
+        private void CollectionGroupAction_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            e.Handled = true;
+        }
 
         private async void DetailSearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
@@ -84,7 +175,24 @@ namespace Bangumi.Views
             if (sender is Button button && button.Tag is CollectionStatusType status)
             {
                 await ViewModel.ToggleGroupViewAsync(status);
+                UpdateZoomedOutItems();
+                MainPage.RootPage.PageStatusChanged();
             }
+        }
+
+        public void ReturnToGroups()
+        {
+            if (!ViewModel.IsDetailView) return;
+            ViewModel.ReturnToGroups();
+            UpdateZoomedOutItems();
+            MainPage.RootPage.PageStatusChanged();
+        }
+
+        public bool ReturnFromPageSelection()
+        {
+            if (!ViewModel.IsDetailView || CollectionSemanticZoom.IsZoomedInViewActive) return false;
+            CollectionSemanticZoom.IsZoomedInViewActive = true;
+            return true;
         }
 
         // 更新条目收藏状态

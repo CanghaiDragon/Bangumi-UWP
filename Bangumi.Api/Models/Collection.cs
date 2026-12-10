@@ -25,6 +25,12 @@ namespace Bangumi.Api.Models
         public string ActionLabel { get; set; }
 
         [JsonIgnore]
+        public bool CanOpenPageSelector { get; set; }
+
+        [JsonIgnore]
+        public string HeaderLabel { get; set; }
+
+        [JsonIgnore]
         public int FetchedOffset { get; set; }
 
         [JsonIgnore]

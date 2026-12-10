@@ -157,7 +157,7 @@ namespace Bangumi.Api.Services
             {
                 try
                 {
-                    Debug.WriteLine($"第{i + 1}次尝试获取Token。");
+                    DebugOutput.WriteLine($"第{i + 1}次尝试获取Token。");
                     if (UseEchForOAuth)
                     {
                         MyToken = await SendEchFormAsync<AccessToken>("access_token", new[]
@@ -188,8 +188,8 @@ namespace Bangumi.Api.Services
                 }
                 catch (Exception e)
                 {
-                    Debug.WriteLine($"第{i + 1}次尝试获取Token失败。");
-                    Debug.WriteLine(e.StackTrace);
+                    DebugOutput.WriteLine($"第{i + 1}次尝试获取Token失败。");
+                    DebugOutput.WriteLine(e.StackTrace);
                     await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
                     if (i + 1 >= RetryCount)
                     {
@@ -215,7 +215,7 @@ namespace Bangumi.Api.Services
                 return;
             }
             IsTokenChecking = true;
-            Debug.WriteLine("检查 Token 有效期。");
+            DebugOutput.WriteLine("检查 Token 有效期。");
             try
             {
                 AccessToken tokenStatus;
@@ -274,7 +274,7 @@ namespace Bangumi.Api.Services
                 throw new BgmUnauthorizedException();
             }
 
-            Debug.WriteLine("刷新Token。");
+            DebugOutput.WriteLine("刷新Token。");
             for (int i = 0; i < RetryCount; i++)
             {
                 try
@@ -324,8 +324,8 @@ namespace Bangumi.Api.Services
                         IsLogin = false;
                         throw new BgmUnauthorizedException();
                     }
-                    Debug.WriteLine($"第{i + 1}次尝试获取Token失败。");
-                    Debug.WriteLine(e.StackTrace);
+                    DebugOutput.WriteLine($"第{i + 1}次尝试获取Token失败。");
+                    DebugOutput.WriteLine(e.StackTrace);
                     await Task.Delay(1000).ConfigureAwait(false);
                     if (i + 1 >= RetryCount)
                     {
@@ -334,8 +334,8 @@ namespace Bangumi.Api.Services
                 }
                 catch (Exception e)
                 {
-                    Debug.WriteLine($"第{i + 1}次尝试获取Token失败。");
-                    Debug.WriteLine(e.StackTrace);
+                    DebugOutput.WriteLine($"第{i + 1}次尝试获取Token失败。");
+                    DebugOutput.WriteLine(e.StackTrace);
                     await Task.Delay(1000).ConfigureAwait(false);
                     if (i + 1 >= RetryCount)
                     {

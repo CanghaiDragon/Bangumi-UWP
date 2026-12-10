@@ -83,6 +83,9 @@ namespace Bangumi
             private set => Set(ref _canGoBack, value);
         }
 
+        private bool CanGoBackWithinCurrentPage =>
+            (ContentFrame.Content as CollectionPage)?.ViewModel.IsDetailView == true;
+
         public bool IsRefreshable => ContentFrame.Content is IPageStatus;
 
         public static MainPage RootPage { get; private set; }
@@ -173,10 +176,6 @@ namespace Bangumi
         /// <returns></returns>
         private bool TryGoBack()
         {
-            if (!ContentFrame.CanGoBack)
-            {
-                return false;
-            }
             // 有弹出框时不向后导航
             if (HasDialog)
             {
@@ -187,13 +186,23 @@ namespace Bangumi
             {
                 return false;
             }
+            if (CanGoBackWithinCurrentPage)
+            {
+                var collectionPage = (CollectionPage)ContentFrame.Content;
+                if (!collectionPage.ReturnFromPageSelection()) collectionPage.ReturnToGroups();
+                return true;
+            }
+            if (!ContentFrame.CanGoBack)
+            {
+                return false;
+            }
             ContentFrame.GoBack();
             return true;
         }
 
         private void UpdateBackButtonStatus()
         {
-            CanGoBack = ContentFrame.CanGoBack && !(this.Frame.CurrentSourcePageType == typeof(LoginPage));
+            CanGoBack = (ContentFrame.CanGoBack || CanGoBackWithinCurrentPage) && !(this.Frame.CurrentSourcePageType == typeof(LoginPage));
         }
 
         /// <summary>

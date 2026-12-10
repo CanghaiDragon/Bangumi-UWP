@@ -11,7 +11,9 @@ namespace Bangumi.Data.JsonConverters
 
         public override DateTimeOffset? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
+#if BANGUMI_DEBUG_OUTPUT
             Debug.Assert(typeToConvert == typeof(DateTimeOffset?));
+#endif
             return DateTimeOffset.TryParse(reader.GetString(), out var val) ? val : null;
         }
 

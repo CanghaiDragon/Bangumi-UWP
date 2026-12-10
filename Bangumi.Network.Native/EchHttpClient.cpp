@@ -221,7 +221,11 @@ namespace
         std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         return s;
     }
+#if defined(BANGUMI_DEBUG_OUTPUT)
     void stage(Windows::Data::Json::JsonArray const& logs, std::string const& text);
+#else
+    #define stage(logs, text) ((void)0)
+#endif
     std::string escape_diagnostic(std::string const& value)
     {
         std::ostringstream out;
@@ -238,6 +242,7 @@ namespace
     }
     void log_url_bytes(Windows::Data::Json::JsonArray const& logs, std::string const& label, std::string const& value)
     {
+#if defined(BANGUMI_DEBUG_OUTPUT)
         std::ostringstream hex;
         auto count = (std::min)(value.size(), static_cast<size_t>(96));
         for (size_t i = 0; i < count; ++i)
@@ -246,6 +251,11 @@ namespace
             hex << std::uppercase << std::hex << std::setw(2) << std::setfill('0') << static_cast<unsigned int>(static_cast<unsigned char>(value[i]));
         }
         stage(logs, label + " url='" + escape_diagnostic(value) + "'; utf8_bytes=" + std::to_string(value.size()) + "; utf8_hex_prefix=" + hex.str());
+#else
+        (void)logs;
+        (void)label;
+        (void)value;
+#endif
     }
     bool is_ip_literal(std::string const& value)
     {
@@ -579,7 +589,9 @@ namespace
         auto fragment = path.find('#'); if (fragment != std::string::npos) path.resize(fragment);
         return { host, path, port };
     }
+#if defined(BANGUMI_DEBUG_OUTPUT)
     void stage(Windows::Data::Json::JsonArray const& logs, std::string const& text) { logs.Append(Windows::Data::Json::JsonValue::CreateStringValue(to_hstring(text))); }
+#endif
     std::string connection_pool_key(std::string const& host, std::string const& port) { return lower_ascii(host) + "|" + port; }
     std::shared_ptr<PooledEchConnection> take_pooled_connection(std::string const& key, Windows::Data::Json::JsonArray const& logs)
     {
@@ -1383,8 +1395,10 @@ namespace
             result.diagnostics.push_back(line);
             if (emit_to_debug_output)
             {
+#if defined(BANGUMI_DEBUG_OUTPUT)
                 const auto debug_line = "[Bangumi.ECH.Refresh] " + line + "\r\n";
                 OutputDebugStringA(debug_line.c_str());
+#endif
             }
         }
     }

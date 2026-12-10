@@ -82,6 +82,7 @@ namespace Bangumi.ViewModels
             {
                 if (!Set(ref _isDetailView, value)) return;
                 OnPropertyChanged(nameof(GroupActionLabel));
+                OnPropertyChanged(nameof(IsDetailToolbarVisible));
                 OnPropertyChanged(nameof(PagerVisibility));
                 _detailTotal = 0;
                 SelectedPage = 0;
@@ -114,11 +115,13 @@ namespace Bangumi.ViewModels
             }
         }
         public string PageLabel => $"第 {SelectedPage + 1} / {PageCount} 页";
+        public bool IsDetailToolbarVisible => IsDetailView;
         public Visibility HasMultiplePages => PageCount > 1 ? Visibility.Visible : Visibility.Collapsed;
         public Visibility PagerVisibility => IsDetailView ? Visibility.Visible : Visibility.Collapsed;
         public string GroupActionLabel => IsDetailView ? "返回分类" : "查看全部";
         public bool HasPreviousPage => SelectedPage > 0;
         public bool HasNextPage => SelectedPage + 1 < PageCount;
+        public ObservableCollection<int> PageNumbers { get; } = new ObservableCollection<int>();
         public ObservableCollection<Collection> PagedSubjectCollection { get; } = new ObservableCollection<Collection>();
 
         public async Task ApplyDetailOptionsAsync(string searchText, int filterIndex, int sortIndex)
@@ -218,6 +221,8 @@ namespace Bangumi.ViewModels
                 Status = group?.Status ?? new CollectionStatus { Id = _selectedStatus.Value, Name = _selectedStatus.Value.GetDesc(SubjectType) },
                 Count = items.Count,
                 ActionLabel = GroupActionLabel,
+                CanOpenPageSelector = true,
+                HeaderLabel = $"第 {SelectedPage + 1} 页",
                 Items = items.Skip(SelectedPage * 24).Take(24).ToList()
             });
             NotifyPageStateChanged();
@@ -244,6 +249,12 @@ namespace Bangumi.ViewModels
 
         private void NotifyPageStateChanged()
         {
+            var pageCount = PageCount;
+            if (PageNumbers.Count != pageCount || !PageNumbers.SequenceEqual(Enumerable.Range(1, pageCount)))
+            {
+                PageNumbers.Clear();
+                foreach (var pageNumber in Enumerable.Range(1, pageCount)) PageNumbers.Add(pageNumber);
+            }
             OnPropertyChanged(nameof(PageCount));
             OnPropertyChanged(nameof(PageLabel));
             OnPropertyChanged(nameof(HasMultiplePages));
@@ -255,12 +266,13 @@ namespace Bangumi.ViewModels
         {
             if (IsDetailView)
             {
-                IsDetailView = false;
+                ReturnToGroups();
                 return;
             }
 
             if (!SubjectCollection.Any(group => group.Status.Id == status)) return;
             _selectedStatus = status;
+            _detailTotal = SubjectCollection.First(group => group.Status.Id == status).Count;
             _allDetailItems.Clear();
             _detailItemIds.Clear();
             _detailPageOffset = 0;
@@ -275,16 +287,60 @@ namespace Bangumi.ViewModels
             }
         }
 
+        public void ReturnToGroups()
+        {
+            if (!IsDetailView) return;
+            IsDetailView = false;
+            _selectedStatus = null;
+        }
+
         public async Task ChangePageAsync(int offset)
         {
             if (IsDetailView)
             {
-                var page = Math.Max(0, Math.Min(PageCount - 1, SelectedPage + offset));
-                if (page == SelectedPage) return;
-                SelectedPage = page;
-                if (_hasLoadedAllDetailItems) UpdateDetailPageFromLocal();
-                else await LoadDetailPageAsync();
+                await GoToPageAsync(SelectedPage + offset + 1);
             }
+        }
+
+        public async Task GoToPageAsync(int pageNumber)
+        {
+#if DEBUG
+            Debug.WriteLine($"[Collection.PageJump] REQUEST requestedPage={pageNumber} selectedPage={SelectedPage + 1} detail={IsDetailView} updating={IsUpdating} pageCount={PageCount}");
+#endif
+            if (!IsDetailView || IsUpdating || pageNumber < 1 || pageNumber > PageCount)
+            {
+#if DEBUG
+                var reason = !IsDetailView ? "not_in_detail_view" : IsUpdating ? "already_updating" : "page_out_of_range";
+                Debug.WriteLine($"[Collection.PageJump] REJECTED requestedPage={pageNumber} reason={reason} selectedPage={SelectedPage + 1} pageCount={PageCount}");
+#endif
+                return;
+            }
+            var page = pageNumber - 1;
+            if (page == SelectedPage)
+            {
+#if DEBUG
+                Debug.WriteLine($"[Collection.PageJump] NO_OP reason=already_on_page page={pageNumber}");
+#endif
+                return;
+            }
+            SelectedPage = page;
+            if (_hasLoadedAllDetailItems)
+            {
+#if DEBUG
+                Debug.WriteLine($"[Collection.PageJump] APPLY source=local requestedPage={pageNumber} offset={page * 24}");
+#endif
+                UpdateDetailPageFromLocal();
+            }
+            else
+            {
+#if DEBUG
+                Debug.WriteLine($"[Collection.PageJump] APPLY source=api requestedPage={pageNumber} offset={page * 24}");
+#endif
+                await LoadDetailPageAsync();
+            }
+#if DEBUG
+            Debug.WriteLine($"[Collection.PageJump] COMPLETE requestedPage={pageNumber} selectedPage={SelectedPage + 1} pageCount={PageCount} visibleGroups={PagedSubjectCollection.Count} visibleItems={(PagedSubjectCollection.Count == 0 ? 0 : PagedSubjectCollection[0].Items?.Count ?? 0)}");
+#endif
         }
 
         private async Task LoadDetailPageAsync()
@@ -299,6 +355,9 @@ namespace Bangumi.ViewModels
             try
             {
                 SelectedPage = Math.Min(SelectedPage, PageCount - 1);
+#if DEBUG
+                Debug.WriteLine($"[Collection.PageLoad] START page={SelectedPage + 1} offset={SelectedPage * 24} limit=24 status={_selectedStatus.Value}");
+#endif
                 IsLoading = true;
                 IsUpdating = true;
                 var page = await BangumiApi.BgmApi.Collections(SubjectType, _selectedStatus.Value, SelectedPage * 24, 24);
@@ -310,18 +369,29 @@ namespace Bangumi.ViewModels
                 AppendUniqueDetailItems(page.Items);
                 PagedSubjectCollection.Clear();
                 page.ActionLabel = GroupActionLabel;
+                page.CanOpenPageSelector = true;
+                page.HeaderLabel = $"第 {SelectedPage + 1} 页";
                 PagedSubjectCollection.Add(page);
                 NotifyPageStateChanged();
+#if DEBUG
+                Debug.WriteLine($"[Collection.PageLoad] SUCCESS requestedOffset={SelectedPage * 24} fetchedOffset={page.FetchedOffset} fetchedCount={page.FetchedCount} total={page.Count} visibleItems={page.Items?.Count ?? 0} selectedPage={SelectedPage + 1} pageCount={PageCount}");
+#endif
             }
             catch (Exception e)
             {
+#if DEBUG
+                Debug.WriteLine($"[Collection.PageLoad] FAILURE page={SelectedPage + 1} exceptionType={e.GetType().FullName} hresult=0x{e.HResult:X8}");
+#endif
                 NotificationHelper.Notify("获取收藏失败！\n" + e.Message.Replace("\r\n\r\n", "\r\n").TrimEnd('\n').TrimEnd('\r'), NotifyType.Error);
-                Debug.WriteLine(e.Message);
+                Bangumi.Api.Common.DebugOutput.WriteLine(e.Message);
             }
             finally
             {
                 IsUpdating = false;
                 IsLoading = false;
+#if DEBUG
+                Debug.WriteLine($"[Collection.PageLoad] END page={SelectedPage + 1} updating={IsUpdating} visibleGroups={PagedSubjectCollection.Count}");
+#endif
             }
         }
 
@@ -380,7 +450,7 @@ namespace Bangumi.ViewModels
             {
                 NotificationHelper.Notify("获取用户收藏失败！\n" + e.Message.Replace("\r\n\r\n", "\r\n").TrimEnd('\n').TrimEnd('\r'),
                                           NotifyType.Error);
-                Debug.WriteLine(e.Message);
+                Bangumi.Api.Common.DebugOutput.WriteLine(e.Message);
             }
             finally
             {

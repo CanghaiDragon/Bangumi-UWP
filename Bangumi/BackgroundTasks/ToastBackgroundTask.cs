@@ -19,7 +19,7 @@ namespace Bangumi.BackgroundTasks
 
         public async void Run(IBackgroundTaskInstance taskInstance)
         {
-            Debug.WriteLine("Background " + taskInstance.Task.Name + " Starting...");
+            Bangumi.Api.Common.DebugOutput.WriteLine("Background " + taskInstance.Task.Name + " Starting...");
             taskInstance.Canceled += new BackgroundTaskCanceledEventHandler(OnCanceled);
             _deferral = taskInstance.GetDeferral();
 
@@ -48,7 +48,7 @@ namespace Bangumi.BackgroundTasks
         {
             ToastNotificationHelper.Toast("任务被取消", reason.ToString(), "重试", _queryString, ToastActivationType.Background);
 
-            Debug.WriteLine("Background " + sender.Task.Name + " Cancel Requested...");
+            Bangumi.Api.Common.DebugOutput.WriteLine("Background " + sender.Task.Name + " Cancel Requested...");
         }
 
         private async Task MarkEpWatched(string episodeId)

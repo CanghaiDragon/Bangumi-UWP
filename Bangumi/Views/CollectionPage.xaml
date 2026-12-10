@@ -145,19 +145,40 @@
             </DataTemplate>
 
             <DataTemplate x:Key="ZoomedInGroupHeaderTemplate" x:DataType="data:Collection">
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,4">
+                <Grid Margin="0,4,0,4"
+                      HorizontalAlignment="Stretch"
+                      Tapped="PageSelectionRow_Tapped">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
                     <TextBlock Foreground="{ThemeResource ApplicationForegroundThemeBrush}"
                                VerticalAlignment="Center"
-                               Style="{StaticResource SubtitleTextBlockStyle}">
+                               Style="{StaticResource SubtitleTextBlockStyle}"
+                               Grid.Column="0"
+                               Visibility="{x:Bind common:Converters.CollapsedIf(CanOpenPageSelector)}">
                         <Run Text="{x:Bind Status.Name}"/>
                         <Run Text="("/><Run Text="{x:Bind Count}"/><Run Text=")"/>
                     </TextBlock>
+                    <TextBlock Text="{x:Bind HeaderLabel}"
+                               Padding="12,4"
+                               MinHeight="36"
+                               Foreground="{ThemeResource ApplicationForegroundThemeBrush}"
+                               Style="{StaticResource SubtitleTextBlockStyle}"
+                               VerticalAlignment="Center"
+                               IsHitTestVisible="False"
+                               Grid.Column="0"
+                               Visibility="{x:Bind common:Converters.VisibleIf(CanOpenPageSelector)}"/>
                     <Button Content="{x:Bind ActionLabel}"
                             Tag="{x:Bind Status.Id}"
                             Click="CollectionGroupAction_Click"
+                            Tapped="CollectionGroupAction_Tapped"
+                            Margin="8,0,0,0"
                             Padding="8,2"
-                            MinHeight="28"/>
-                </StackPanel>
+                            MinHeight="28"
+                            HorizontalAlignment="Right"
+                            Grid.Column="1"/>
+                </Grid>
             </DataTemplate>
 
             <DataTemplate x:Key="ZoomedOutTemplate" x:DataType="wuxdata:ICollectionViewGroup">
@@ -165,6 +186,13 @@
                            Style="{StaticResource SubtitleTextBlockStyle}" >                
                     <Run Text="{x:Bind ((data:Collection)Group).Status.Name}"/>
                     <Run Text="("/><Run Text="{x:Bind ((data:Collection)Group).Count}"/><Run Text=")"/>
+                </TextBlock>
+            </DataTemplate>
+            <DataTemplate x:Key="PageNumberZoomedOutTemplate">
+                <TextBlock Foreground="{ThemeResource ApplicationForegroundThemeBrush}"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           HorizontalAlignment="Center">
+                    <Run Text="第 "/><Run Text="{Binding}"/><Run Text=" 页"/>
                 </TextBlock>
             </DataTemplate>
         </ResourceDictionary>
@@ -202,7 +230,7 @@
         </VisualStateManager.VisualStateGroups>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="12,6,170,4"
-                    Visibility="{x:Bind common:Converters.VisibleIf(ViewModel.IsDetailView), Mode=OneWay}">
+                    Visibility="{x:Bind common:Converters.VisibleIf(ViewModel.IsDetailToolbarVisible), Mode=OneWay}">
             <TextBox x:Name="DetailSearchBox" Width="260" PlaceholderText="搜索名称、吐槽或标签"
                      IsEnabled="{x:Bind common:Converters.Not(ViewModel.IsUpdating), Mode=OneWay}"
                      TextChanged="DetailSearchBox_TextChanged"/>
@@ -218,7 +246,9 @@
             </ComboBox>
         </StackPanel>
 
-        <SemanticZoom Name="CollectionSemanticZoom" Grid.Row="1">
+        <SemanticZoom Name="CollectionSemanticZoom"
+                      Grid.Row="1"
+                      ViewChangeStarted="CollectionSemanticZoom_ViewChangeStarted">
             <SemanticZoom.ZoomedInView>
                 <controls:AdaptiveGridView x:Name="MyGridView" 
                                            ItemsSource="{x:Bind cvsGroups.View}" 
@@ -243,13 +273,11 @@
             </SemanticZoom.ZoomedInView>
 
             <SemanticZoom.ZoomedOutView>
-                <ListView ItemsSource="{x:Bind cvsGroups.View.CollectionGroups}"
+                <ListView x:Name="ZoomedOutListView"
                           Padding="12,0,12,52"
                           SelectionMode="None"
                           IsItemClickEnabled="True" 
-                          ScrollViewer.IsHorizontalScrollChainingEnabled="False"
-                          ItemTemplate="{StaticResource ZoomedOutTemplate}">
-                </ListView>
+                          ScrollViewer.IsHorizontalScrollChainingEnabled="False" />
             </SemanticZoom.ZoomedOutView>
         </SemanticZoom>
 
@@ -257,6 +285,12 @@
             <Button Content="上一页" IsEnabled="{x:Bind ViewModel.HasPreviousPage, Mode=OneWay}" Click="PreviousPage_Click"/>
             <TextBlock Text="{x:Bind ViewModel.PageLabel, Mode=OneWay}" VerticalAlignment="Center" Margin="12,0"/>
             <Button Content="下一页" IsEnabled="{x:Bind ViewModel.HasNextPage, Mode=OneWay}" Click="NextPage_Click"/>
+            <StackPanel Orientation="Horizontal" Margin="10,0,0,0">
+                <TextBox x:Name="DirectPageNumberTextBox" Width="56"
+                         PlaceholderText="页码" VerticalContentAlignment="Center"
+                         InputScope="Number" MaxLength="7"/>
+                <Button Content="跳转" Margin="4,0,0,0" Click="DirectGoToPage_Click"/>
+            </StackPanel>
         </StackPanel>
 
         <ComboBox Name="TypeCombobox" 

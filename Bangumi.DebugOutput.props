@@ -1,0 +1,6 @@
+<Project>
+  <!-- Single switch for C#, C++/WinRT, and native ECH debug output. -->
+  <PropertyGroup>
+    <BangumiDebugOutputEnabled Condition="'$(BangumiDebugOutputEnabled)' == ''">false</BangumiDebugOutputEnabled>
+  </PropertyGroup>
+</Project>

@@ -90,11 +90,11 @@ namespace Bangumi.ViewModels
                             TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)),
                             (exception, timespan, retryCount, context) =>
                             {
-                                Debug.WriteLine($"Retry {retryCount}: {nameof(Watching.SubjectId)}: {context[nameof(Watching.SubjectId)]}, Exception: {exception}");
+                                Bangumi.Api.Common.DebugOutput.WriteLine($"Retry {retryCount}: {nameof(Watching.SubjectId)}: {context[nameof(Watching.SubjectId)]}, Exception: {exception}");
                             });
                     foreach (var item in watchingsNotCached)
                     {
-                        Debug.WriteLine($"Get SubjectEp, SubjectId: {item.SubjectId}");
+                        Bangumi.Api.Common.DebugOutput.WriteLine($"Get SubjectEp, SubjectId: {item.SubjectId}");
                         subjectTasks.Add(retryPolicy
                             .ExecuteAsync(async (context) =>
                             {
@@ -111,7 +111,7 @@ namespace Bangumi.ViewModels
                             {
                                 { nameof(Watching.SubjectId), item.SubjectId }
                             }));
-                        Debug.WriteLine($"Get Progress, SubjectId: {item.SubjectId}");
+                        Bangumi.Api.Common.DebugOutput.WriteLine($"Get Progress, SubjectId: {item.SubjectId}");
                         progressTasks.Add(retryPolicy
                             .ExecuteAsync(async (context) =>
                             {

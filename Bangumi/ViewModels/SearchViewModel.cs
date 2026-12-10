@@ -81,7 +81,7 @@ namespace Bangumi.ViewModels
             {
                 try
                 {
-                    Debug.WriteLine("开始获取搜索建议");
+                    Bangumi.Api.Common.DebugOutput.WriteLine("开始获取搜索建议");
                     var result = await BangumiApi.BgmApi.Search(SearchText, "", 0, 10);
                     if (SearchText == PreSearch[SelectedIndex])
                     {
@@ -98,7 +98,7 @@ namespace Bangumi.ViewModels
                 }
                 catch (Exception e)
                 {
-                    Debug.WriteLine("获取搜索建议失败！\n" + e.Message);
+                    Bangumi.Api.Common.DebugOutput.WriteLine("获取搜索建议失败！\n" + e.Message);
                 }
             }
         }
@@ -237,7 +237,7 @@ namespace Bangumi.ViewModels
                     try
                     {
                         isSearching = true;
-                        Debug.WriteLine("Loading {0}/{1} items ({2})", offset + 20, max, _type);
+                        Bangumi.Api.Common.DebugOutput.WriteLine("Loading {0}/{1} items ({2})", offset + 20, max, _type);
                         // 加载开始事件
                         if (this.OnLoadMoreStarted != null)
                         {
@@ -265,7 +265,7 @@ namespace Bangumi.ViewModels
                             .Unwrap();
                         if (!HasMoreItems)
                         {
-                            System.Diagnostics.Debug.WriteLine("Loading complete.");
+                            Bangumi.Api.Common.DebugOutput.WriteLine("Loading complete.");
                         }
                     }
                     catch (Exception e)
