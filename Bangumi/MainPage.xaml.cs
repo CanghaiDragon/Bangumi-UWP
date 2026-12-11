@@ -76,6 +76,8 @@ namespace Bangumi
 
         public bool IsOffline => NetworkHelper.IsOffline;
 
+        private MenuFlyout AccountFlyout => (MenuFlyout)Resources["AccountFlyout"];
+
         private bool _canGoBack;
         public bool CanGoBack
         {
@@ -133,15 +135,10 @@ namespace Bangumi
                 ApplicationData.Current.LocalCacheFolder.Path,
                 EncryptionHelper.EncryptionAsync,
                 EncryptionHelper.DecryptionAsync,
-#if BANGUMI_ECH_X64
                 SendBangumiApiWithSelectedTransportAsync,
-                () => SettingHelper.UseEchForBangumiNetwork,
-                SendBangumiPublicPageWithSelectedTransportAsync);
-#else
-                null,
-                null,
-                SendBangumiPublicPageWithSelectedTransportAsync);
-#endif
+                () => SelectedNetworkTransport.IsEchEnabled,
+                SendBangumiPublicPageWithSelectedTransportAsync,
+                SendBangumiAuthenticatedPageWithSelectedTransportAsync);
 
             if (SettingHelper.UseBangumiData)
             {
@@ -161,6 +158,7 @@ namespace Bangumi
 
         private async void Page_Loading(FrameworkElement sender, object args)
         {
+            await BangumiWebSession.Current.LoadAsync();
             if (BangumiApi.BgmOAuth.IsLogin)
             {
                 NavigateToPage(typeof(ProgressPage), null, new SuppressNavigationTransitionInfo());
@@ -212,7 +210,7 @@ namespace Bangumi
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
-        private void LoginButton_Click(object sender, RoutedEventArgs e)
+        private void TimeMachineMenuItem_Click(object sender, RoutedEventArgs e)
         {
             if (BangumiApi.BgmOAuth.IsLogin)
             {
@@ -220,8 +218,43 @@ namespace Bangumi
             }
             else
             {
-                this.Frame.Navigate(typeof(LoginPage), null, new DrillInNavigationTransitionInfo());
+                NavigateToPage(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
             }
+        }
+
+        private void LoginButton_Click(object sender, RoutedEventArgs e)
+        {
+            var isLoggedIn = BangumiApi.BgmOAuth.IsLogin;
+            AccountFlyout.Items[0].Visibility = isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
+            AccountFlyout.Items[1].Visibility = isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
+            AccountFlyout.Items[2].Visibility = isLoggedIn ? Visibility.Collapsed : Visibility.Visible;
+            AccountFlyout.ShowAt(LoginButton);
+        }
+
+        private async void LogoutMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            await BangumiWebSession.Current.LoadAsync();
+            if (!BangumiApi.BgmOAuth.IsLogin && !BangumiWebSession.Current.IsLoggedIn) return;
+
+            var dialog = new ContentDialog
+            {
+                Title = "退出登录",
+                Content = "确定退出当前 Bangumi 账号吗？",
+                PrimaryButtonText = "退出",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+            if (BangumiApi.BgmOAuth.IsLogin) BangumiApi.BgmOAuth.DeleteUserFiles();
+            await BangumiWebSession.Current.ClearAsync();
+            NavigateToPage(typeof(CalendarPage), null, new SuppressNavigationTransitionInfo());
+            await UpdateAvatar();
+        }
+
+        private void TransportProbeMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            NavigateToPage(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
         }
 
         private async Task UpdateAvatar()
@@ -244,9 +277,21 @@ namespace Bangumi
             }
             else
             {
+                ToolTipService.SetToolTip(LoginButton, null);
                 img = new BitmapImage(new Uri(Constants.NoAvatarImgUri));
             }
             AvaterImage.ImageSource = img;
+        }
+
+        internal async Task OnIntegratedLoginCompletedAsync()
+        {
+            if (Frame != null && Frame.CurrentSourcePageType != typeof(MainPage))
+            {
+                Frame.Navigate(typeof(MainPage), null, new SuppressNavigationTransitionInfo());
+                return;
+            }
+            NavigateToPage(typeof(ProgressPage), null, new SuppressNavigationTransitionInfo());
+            await UpdateAvatar();
         }
 
         public void ResetFrameBackStack()
@@ -317,7 +362,6 @@ namespace Bangumi
             }
         }
 
-#if BANGUMI_ECH_X64
         internal static async Task<ApiTransportResponse> SendBangumiApiWithSelectedTransportAsync(
             Uri uri, string method, IDictionary<string, string> headers, byte[] body)
         {
@@ -337,8 +381,6 @@ namespace Bangumi
                 Body = response.Body
             };
         }
-#endif
-
         internal static async Task<ApiTransportResponse> SendBangumiPublicPageWithSelectedTransportAsync(
             Uri uri, string method, IDictionary<string, string> headers, byte[] body)
         {
@@ -351,6 +393,47 @@ namespace Bangumi
                 Timeout = TimeSpan.FromSeconds(30),
                 Category = NetworkRequestCategory.Api
             });
+            return new ApiTransportResponse
+            {
+                StatusCode = response.StatusCode,
+                Headers = response.Headers,
+                Body = response.Body
+            };
+        }
+
+        internal static async Task<ApiTransportResponse> SendBangumiAuthenticatedPageWithSelectedTransportAsync(
+            Uri uri, string method, IDictionary<string, string> headers, byte[] body)
+        {
+            if (uri == null || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(uri.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Website-session cookies can only be sent to https://bgm.tv.");
+            }
+
+            var session = BangumiWebSession.Current;
+            await session.LoadAsync();
+            if (!session.IsLoggedIn || string.IsNullOrWhiteSpace(session.Cookie))
+                throw new InvalidOperationException("请先在账户菜单的“登录并授权”页完成登录。");
+
+            var requestHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var header in headers ?? new Dictionary<string, string>())
+                requestHeaders[header.Key] = header.Value;
+            requestHeaders["Cookie"] = session.Cookie;
+            requestHeaders["User-Agent"] = string.IsNullOrWhiteSpace(session.UserAgent) ? "Bangumi UWP" : session.UserAgent;
+
+            var response = await SelectedNetworkTransport.SendAsync(new NetworkRequest
+            {
+                Uri = uri,
+                Method = method,
+                Headers = requestHeaders,
+                Body = body,
+                Timeout = TimeSpan.FromSeconds(30),
+                Category = NetworkRequestCategory.Api
+            });
+            await session.UpdateFromResponseHeadersAsync(response.Headers);
+            System.Diagnostics.Debug.WriteLine("[Bangumi.AuthenticatedHtml] host=bgm.tv path=" + uri.AbsolutePath +
+                " mode=" + (SelectedNetworkTransport.IsEchEnabled ? "ECH" : "System") +
+                " status=" + response.StatusCode + " body_bytes=" + (response.Body?.Length ?? 0));
             return new ApiTransportResponse
             {
                 StatusCode = response.StatusCode,

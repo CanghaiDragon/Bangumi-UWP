@@ -175,7 +175,10 @@ namespace Bangumi.ContentDialogs
 
         private async void ContentDialog_Loaded(object sender, RoutedEventArgs e)
         {
-            var subjectStatus = await SubjectStatusTask;
+            var subjectStatus = (await SubjectStatusTask) ?? new CollectionStatusE
+            {
+                Tags = new List<string>()
+            };
             CollectionStatus = subjectStatus.Status?.Id;
             Rate = subjectStatus.Rating;
             Comment = subjectStatus.Comment;
@@ -222,7 +225,9 @@ namespace Bangumi.ContentDialogs
             }
             catch (Exception ex)
             {
-                UserTagsStatus = "历史标签暂时无法获取";
+                UserTagsStatus = ex is InvalidOperationException && ex.Message.IndexOf("探测页", StringComparison.Ordinal) >= 0
+                    ? ex.Message
+                    : "历史标签暂时无法获取";
                 Bangumi.Api.Common.DebugOutput.WriteLine(
                     $"[Collection.MyTags] UI_LOAD_FAILED type={ex.GetType().Name}");
             }

@@ -26,7 +26,7 @@ namespace Bangumi.Views
         {
             if (!BangumiApi.BgmOAuth.IsLogin)
             {
-                MainPage.RootPage.Frame.Navigate(typeof(LoginPage), null, new DrillInNavigationTransitionInfo());
+                MainPage.RootPage.NavigateToPage(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
                 return;
             }
             if (_loaded) return;

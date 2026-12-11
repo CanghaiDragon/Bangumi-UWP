@@ -35,12 +35,9 @@ namespace Bangumi.Views
             }
         }
 
-        private async void LoginButton_Click(object sender, RoutedEventArgs e)
+        private void LoginButton_Click(object sender, RoutedEventArgs e)
         {
-            // Launch the URI
-            string url = $"{BgmOAuth.OAuthHOST}/authorize?client_id={BangumiApi.BgmOAuth.ClientId}&response_type=code";
-            var loginUri = new Uri(url);
-            await Launcher.LaunchUriAsync(loginUri);
+            Frame.Navigate(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
         }
 
         private void EnterButton_Click(object sender, RoutedEventArgs e)

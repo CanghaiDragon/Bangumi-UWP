@@ -19,6 +19,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media.Animation;
 
 namespace Bangumi.ViewModels
 {
@@ -61,7 +62,7 @@ namespace Bangumi.ViewModels
                 catch (BgmUnauthorizedException)
                 {
                     // 授权过期，返回登录界面
-                    MainPage.RootPage.Frame.Navigate(typeof(LoginPage), Constants.UnauthorizedImgUri);
+                    MainPage.RootPage.NavigateToPage(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
                     return;
                 }
                 catch (Exception)
@@ -191,7 +192,7 @@ namespace Bangumi.ViewModels
             CollectionEditContentDialog collectionEditContentDialog = new CollectionEditContentDialog(
                 item.Type, subjectStatus, commonTags,
                 () => BangumiApi.BgmApi.SubjectTags(item.SubjectId.ToString()),
-                () => BangumiApi.BgmApi.UserTags(item.Type))
+                () => BangumiApi.BgmApi.UserTags(item.SubjectId.ToString(), item.Type))
             {
                 Title = Converters.StringOneOrTwo(item.NameCn, item.Name)
             };

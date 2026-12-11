@@ -38,7 +38,8 @@ namespace Bangumi.Api
             Func<byte[], Task<string>> decryptionDelegate,
             Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> apiTransportOverride = null,
             Func<bool> useEchForApi = null,
-            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> publicPageTransportOverride = null)
+            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> publicPageTransportOverride = null,
+            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> authenticatedHtmlTransportOverride = null)
         {
             if (string.IsNullOrEmpty(clientId))
             {
@@ -63,7 +64,7 @@ namespace Bangumi.Api
             {
                 _bgmCache = new BgmCache(cacheFolder);
                 _bgmOAuth = new BgmOAuth(localFolder, _bgmCache, clientId, clientSecret, redirectUrl, apiTransportOverride, useEchForApi);
-                _bgmApi = new BgmApi(_bgmCache, _bgmOAuth, apiTransportOverride, useEchForApi, publicPageTransportOverride);
+                _bgmApi = new BgmApi(_bgmCache, _bgmOAuth, apiTransportOverride, useEchForApi, publicPageTransportOverride, authenticatedHtmlTransportOverride);
             }
             else if (apiTransportOverride != null && useEchForApi != null && _bgmApi is BgmApi bgmApi)
             {
@@ -77,6 +78,11 @@ namespace Bangumi.Api
             if (publicPageTransportOverride != null && _bgmApi is BgmApi configuredApi)
             {
                 configuredApi.ConfigurePublicPageTransport(publicPageTransportOverride);
+            }
+
+            if (authenticatedHtmlTransportOverride != null && _bgmApi is BgmApi authenticatedApi)
+            {
+                authenticatedApi.ConfigureAuthenticatedHtmlTransport(authenticatedHtmlTransportOverride);
             }
         }
     }

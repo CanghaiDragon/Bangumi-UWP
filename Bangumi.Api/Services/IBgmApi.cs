@@ -21,7 +21,7 @@ namespace Bangumi.Api.Services
         Task<UserPrivacy> UpdateShowNsfwSubjectAsync(bool enabled);
         Task<CollectionStatusE> Status(string subjectId);
         Task<List<SubjectTag>> SubjectTags(string subjectId);
-        Task<List<SubjectTag>> UserTags(SubjectType subjectType);
+        Task<List<SubjectTag>> UserTags(string subjectId, SubjectType subjectType);
         Task<Dictionary<string, CollectionStatus>> Status(IEnumerable<string> subjectIds);
         Task<Progress> Progress(string subject_id);
         Task<List<Calendar>> Calendar();

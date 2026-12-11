@@ -274,7 +274,7 @@ namespace Bangumi.ViewModels
             CollectionEditContentDialog collectionEditContentDialog = new CollectionEditContentDialog(
                 this.SubjectType, subjectStatus, commonTags,
                 () => BangumiApi.BgmApi.SubjectTags(SubjectId),
-                () => BangumiApi.BgmApi.UserTags(this.SubjectType))
+                () => BangumiApi.BgmApi.UserTags(SubjectId, this.SubjectType))
             {
                 Title = this.Name,
             };

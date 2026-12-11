@@ -10,6 +10,7 @@ using Windows.Security.Cryptography;
 using Windows.Storage.Streams;
 using Windows.Web.Http;
 using Windows.Web.Http.Filters;
+using Windows.Web.Http.Headers;
 using Windows.UI.Xaml.Media.Imaging;
 
 namespace Bangumi.Networking
@@ -261,8 +262,26 @@ namespace Bangumi.Networking
             using (var client = new HttpClient(filter))
             using (var message = new HttpRequestMessage(new HttpMethod(request.Method ?? "GET"), request.Uri))
             {
+                string contentType = null;
                 foreach (var pair in request.Headers ?? new Dictionary<string, string>())
                 {
+                    if (string.Equals(pair.Key, "Cookie", StringComparison.OrdinalIgnoreCase))
+                    {
+                        foreach (var cookiePair in (pair.Value ?? string.Empty).Split(';'))
+                        {
+                            var separator = cookiePair.IndexOf('=');
+                            if (separator <= 0) continue;
+                            var name = cookiePair.Substring(0, separator).Trim();
+                            var value = cookiePair.Substring(separator + 1).Trim();
+                            if (name.Length != 0) message.Headers.Cookie.Add(new HttpCookiePairHeaderValue(name, value));
+                        }
+                        continue;
+                    }
+                    if (string.Equals(pair.Key, "Content-Type", StringComparison.OrdinalIgnoreCase))
+                    {
+                        contentType = pair.Value;
+                        continue;
+                    }
                     if (!message.Headers.TryAppendWithoutValidation(pair.Key, pair.Value ?? string.Empty))
                         throw new ArgumentException("Invalid request header: " + pair.Key, nameof(request));
                 }
@@ -270,6 +289,12 @@ namespace Bangumi.Networking
                 {
                     var buffer = CryptographicBuffer.CreateFromByteArray(request.Body);
                     message.Content = new HttpBufferContent(buffer);
+                }
+                if (contentType != null)
+                {
+                    if (message.Content == null) message.Content = new HttpBufferContent(CryptographicBuffer.CreateFromByteArray(Array.Empty<byte>()));
+                    if (!message.Content.Headers.TryAppendWithoutValidation("Content-Type", contentType))
+                        throw new ArgumentException("Invalid request header: Content-Type", nameof(request));
                 }
 
                 var timeoutTask = request.Timeout > TimeSpan.Zero ? Task.Delay(request.Timeout) : Task.Delay(Timeout.Infinite);

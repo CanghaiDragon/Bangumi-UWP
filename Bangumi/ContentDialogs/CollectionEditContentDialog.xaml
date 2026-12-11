@@ -131,10 +131,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Button Tag="{Binding Name}" Click="SuggestedTag_Click" Padding="7,2" Margin="0,0,4,4">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding Name}"/>
-                                    <TextBlock Text="{Binding Count}" Margin="4,0,0,0" Opacity="0.65"/>
-                                </StackPanel>
+                                <TextBlock Text="{Binding Name}"/>
                             </Button>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

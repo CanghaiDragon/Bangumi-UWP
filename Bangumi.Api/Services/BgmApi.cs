@@ -33,6 +33,7 @@ namespace Bangumi.Api.Services
         private long _userTagsCacheVersion;
         private Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> _apiTransportOverride;
         private Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> _publicPageTransportOverride;
+        private Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> _authenticatedHtmlTransportOverride;
         private Func<bool> _useEchForApi;
 
         public BgmApi(
@@ -40,12 +41,14 @@ namespace Bangumi.Api.Services
             IBgmOAuth bgmOAuth,
             Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> apiTransportOverride = null,
             Func<bool> useEchForApi = null,
-            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> publicPageTransportOverride = null)
+            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> publicPageTransportOverride = null,
+            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> authenticatedHtmlTransportOverride = null)
         {
             _bgmCache = bgmCache ?? throw new ArgumentNullException(nameof(bgmCache));
             _bgmOAuth = bgmOAuth ?? throw new ArgumentNullException(nameof(bgmOAuth));
             _apiTransportOverride = apiTransportOverride;
             _publicPageTransportOverride = publicPageTransportOverride ?? apiTransportOverride;
+            _authenticatedHtmlTransportOverride = authenticatedHtmlTransportOverride;
             _useEchForApi = useEchForApi;
 
             FlurlHttp
@@ -131,13 +134,20 @@ namespace Bangumi.Api.Services
             _publicPageTransportOverride = publicPageTransportOverride ?? throw new ArgumentNullException(nameof(publicPageTransportOverride));
         }
 
+        internal void ConfigureAuthenticatedHtmlTransport(
+            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> authenticatedHtmlTransportOverride)
+        {
+            _authenticatedHtmlTransportOverride = authenticatedHtmlTransportOverride ?? throw new ArgumentNullException(nameof(authenticatedHtmlTransportOverride));
+        }
+
         private bool UseEchForApi => _apiTransportOverride != null && _useEchForApi != null && _useEchForApi();
 
         private async Task<ApiTransportResponse> SendEchApiAsync(
             Uri uri,
             string method,
             IDictionary<string, string> additionalHeaders = null,
-            byte[] body = null)
+            byte[] body = null,
+            bool allowNotFound = false)
         {
             var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -159,17 +169,22 @@ namespace Bangumi.Api.Services
             var response = await _apiTransportOverride(uri, method, headers, body);
             if (response == null)
             {
+                System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiTransport] RESPONSE_MISSING mode=ECH method={method} host={uri.Host} path={uri.AbsolutePath}");
                 throw new InvalidOperationException("The selected API transport returned no response.");
             }
+            System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiTransport] RESPONSE mode=ECH method={method} host={uri.Host} path={uri.AbsolutePath} status={response.StatusCode} bodyBytes={response.Body?.Length ?? 0}");
             if (response.StatusCode == (int)HttpStatusCode.Unauthorized)
             {
                 await _bgmOAuth.CheckToken();
                 throw new BgmTokenRefreshedException("Token refreshed.");
             }
+            if (allowNotFound && response.StatusCode == (int)HttpStatusCode.NotFound)
+            {
+                return response;
+            }
             if (response.StatusCode < 200 || response.StatusCode > 299)
             {
-                var errorBody = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
-                throw new HttpRequestException($"Bangumi API request failed with HTTP {response.StatusCode}: {errorBody}");
+                throw new HttpRequestException($"Bangumi API request failed with HTTP {response.StatusCode}.");
             }
             return response;
         }
@@ -183,16 +198,48 @@ namespace Bangumi.Api.Services
             }
         }
 
-        private async Task<T> GetReadOnlyJsonAsync<T>(string url)
+        private async Task<T> GetReadOnlyJsonAsync<T>(string url, bool allowNotFound = false)
         {
-            if (!UseEchForApi)
+            var uri = new Uri(url);
+            var useEch = UseEchForApi;
+            var mode = useEch ? "ECH" : "System";
+            System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiJson] REQUEST_START mode={mode} host={uri.Host} path={uri.AbsolutePath}");
+            try
             {
-                return await url.GetAsync().ReceiveJson<T>();
+                T result;
+                if (!useEch)
+                {
+                    result = await url.GetAsync().ReceiveJson<T>();
+                }
+                else
+                {
+                    var response = await SendEchApiAsync(uri, "GET", allowNotFound: allowNotFound);
+                    if (allowNotFound && response.StatusCode == (int)HttpStatusCode.NotFound)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiJson] REQUEST_NOT_FOUND mode={mode} host={uri.Host} path={uri.AbsolutePath}");
+                        return default(T);
+                    }
+                    var json = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+                    result = JsonSerializer.Deserialize<T>(json, ReadOnlyApiJsonOptions);
+                }
+                System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiJson] REQUEST_SUCCESS mode={mode} host={uri.Host} path={uri.AbsolutePath} resolved={!ReferenceEquals(result, null)}");
+                return result;
             }
-
-            var response = await SendEchApiAsync(new Uri(url), "GET");
-            var json = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
-            return JsonSerializer.Deserialize<T>(json, ReadOnlyApiJsonOptions);
+            catch (FlurlHttpException exception)
+            {
+                if (allowNotFound && exception.StatusCode == (int)HttpStatusCode.NotFound)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiJson] REQUEST_NOT_FOUND mode={mode} host={uri.Host} path={uri.AbsolutePath}");
+                    return default(T);
+                }
+                System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiJson] REQUEST_FAILED mode={mode} host={uri.Host} path={uri.AbsolutePath} type={exception.GetType().Name} status={exception.StatusCode?.ToString() ?? "unknown"}");
+                throw;
+            }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiJson] REQUEST_FAILED mode={mode} host={uri.Host} path={uri.AbsolutePath} type={exception.GetType().Name}");
+                throw;
+            }
         }
 
         /// <summary>
@@ -642,7 +689,35 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<CollectionStatusE> Status(string subjectId)
         {
-            CollectionStatusE result = await GetReadOnlyJsonAsync<CollectionStatusE>($"{HOST}/collection/{subjectId}");
+            if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
+            {
+                return _bgmCache.UpdateStatus(subjectId, (CollectionStatusE)null);
+            }
+            var user = await User();
+            if (string.IsNullOrWhiteSpace(user?.UserName))
+            {
+                throw new InvalidOperationException("Unable to resolve the current Bangumi username for collection lookup.");
+            }
+            var url = $"{HOST}/v0/users/{Uri.EscapeDataString(user.UserName)}/collections/{Uri.EscapeDataString(subjectId)}";
+            var item = await GetReadOnlyJsonAsync<UserSubjectCollection>(url, allowNotFound: true);
+            CollectionStatusE result = item == null ? null : new CollectionStatusE
+            {
+                Status = new CollectionStatus
+                {
+                    Id = (CollectionStatusType)item.Type,
+                    Type = ((CollectionStatusType)item.Type).GetValue(),
+                    Name = ((CollectionStatusType)item.Type).GetDesc((SubjectType)item.SubjectType)
+                },
+                Rating = item.Rating,
+                Comment = item.Comment,
+                Tags = item.Tags ?? new List<string>(),
+                EpStatus = item.EpStatus,
+                VolStatus = item.VolStatus,
+                LastTouch = DateTimeOffset.TryParse(item.UpdatedAt, out var updatedAt)
+                    ? updatedAt.ToUnixTimeMilliseconds()
+                    : 0,
+                Private = item.Private ? 1 : 0
+            };
             return _bgmCache.UpdateStatus(subjectId, result);
         }
 
@@ -671,13 +746,21 @@ namespace Bangumi.Api.Services
         }
 
         /// <summary>
-        /// 汇总当前账号在该类型全部收藏中使用过的标签，并按使用频次排序。
+        /// 从网站登录态的收藏编辑页读取当前账号的标签建议。
         /// </summary>
-        public async Task<List<SubjectTag>> UserTags(SubjectType subjectType)
+        public async Task<List<SubjectTag>> UserTags(string subjectId, SubjectType subjectType)
         {
             if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
             {
                 throw new InvalidOperationException("请先登录 Bangumi 账号。");
+            }
+            if (string.IsNullOrWhiteSpace(subjectId))
+            {
+                throw new ArgumentException("A Bangumi subject identifier is required.", nameof(subjectId));
+            }
+            if (_authenticatedHtmlTransportOverride == null)
+            {
+                throw new InvalidOperationException("请先在账户菜单的“登录并授权”页完成登录，以读取我的标签。");
             }
 
             var cacheKey = $"{_bgmOAuth.MyToken.UserId}:{(int)subjectType}";
@@ -692,57 +775,23 @@ namespace Bangumi.Api.Services
             var cacheVersion = Interlocked.Read(ref _userTagsCacheVersion);
             try
             {
-                var user = await User(_bgmOAuth.MyToken.UserId);
-                var username = user?.UserName;
-                if (string.IsNullOrWhiteSpace(username))
+                var uri = new Uri($"https://bgm.tv/update/{Uri.EscapeDataString(subjectId)}?keepThis=false");
+                var response = await _authenticatedHtmlTransportOverride(uri, "GET", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 {
-                    throw new InvalidOperationException("无法获取当前账号名称。");
+                    ["Accept"] = "text/html,application/xhtml+xml"
+                }, null);
+                if (response == null || response.StatusCode < 200 || response.StatusCode > 299)
+                {
+                    var status = response?.StatusCode ?? 0;
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Collection.MyTags] HTML_REQUEST_FAILED status={status}");
+                    throw new HttpRequestException($"Bangumi authenticated tag page failed with HTTP {status}.");
                 }
 
-                const int pageSize = 50;
-                var counts = new Dictionary<string, SubjectTag>(StringComparer.OrdinalIgnoreCase);
-                var offset = 0;
-                var total = 0;
-                var pageCount = 0;
-                do
-                {
-                    var url = $"{HOST}/v0/users/{Uri.EscapeDataString(username)}/collections"
-                        .SetQueryParams(new { subject_type = (int)subjectType, limit = pageSize, offset })
-                        .ToString();
-                    var page = await GetReadOnlyJsonAsync<PagedUserCollection>(url);
-                    if (page == null) break;
+                var html = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+                var tags = ParseMyTags(html, out var markerFound);
+                if (!markerFound)
+                    throw new InvalidOperationException("未能在收藏编辑页中定位我的标签区域。");
 
-                    total = page.Total;
-                    foreach (var collection in page.Data ?? new List<UserSubjectCollection>())
-                    {
-                        var itemTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        foreach (var tag in collection?.Tags ?? new List<string>())
-                        {
-                            var name = tag?.Trim();
-                            if (string.IsNullOrWhiteSpace(name) || !itemTags.Add(name)) continue;
-                            if (!counts.TryGetValue(name, out var suggestion))
-                            {
-                                suggestion = new SubjectTag { Name = name };
-                                counts.Add(name, suggestion);
-                            }
-                            suggestion.Count++;
-                        }
-                    }
-
-                    pageCount++;
-                    Bangumi.Api.Common.DebugOutput.WriteLine(
-                        $"[Collection.MyTags] PAGE_SUCCESS page={pageCount} offset={offset} fetched={page.Data?.Count ?? 0} total={total}");
-                    var fetched = page.Data?.Count ?? 0;
-                    if (fetched == 0) break;
-                    offset += page.Limit > 0 ? page.Limit : pageSize;
-                }
-                while (offset < total);
-
-                var tags = counts.Values
-                    .OrderByDescending(tag => tag.Count)
-                    .ThenBy(tag => tag.Name, StringComparer.OrdinalIgnoreCase)
-                    .Take(15)
-                    .ToList();
                 if (cacheVersion == Interlocked.Read(ref _userTagsCacheVersion))
                 {
                     _userTagsCache[cacheKey] = new UserTagsCacheEntry
@@ -752,7 +801,7 @@ namespace Bangumi.Api.Services
                     };
                 }
                 Bangumi.Api.Common.DebugOutput.WriteLine(
-                    $"[Collection.MyTags] AGGREGATE_SUCCESS pages={pageCount} tags={tags.Count}");
+                    $"[Collection.MyTags] HTML_PARSE_SUCCESS subjectType={(int)subjectType} tags={tags.Count}");
                 return tags;
             }
             catch (Exception ex)
@@ -761,6 +810,28 @@ namespace Bangumi.Api.Services
                     $"[Collection.MyTags] REQUEST_FAILED type={ex.GetType().Name}");
                 throw;
             }
+        }
+
+        private static List<SubjectTag> ParseMyTags(string html, out bool markerFound)
+        {
+            const string marker = "<span class=\"tip_j ll\">我的标签 </span>";
+            var markerIndex = (html ?? string.Empty).IndexOf(marker, StringComparison.Ordinal);
+            markerFound = markerIndex >= 0;
+            if (!markerFound) return new List<SubjectTag>();
+
+            var section = html.Substring(markerIndex + marker.Length);
+            var tags = new List<SubjectTag>();
+            foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
+                section,
+                @"<a\b(?=[^>]*\bclass\s*=\s*['""][^'""]*\bbtnGray\b[^'""]*['""])[^>]*>(?<text>.*?)</a\s*>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline))
+            {
+                var name = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(match.Groups["text"].Value, "<[^>]+>", string.Empty)).Trim();
+                if (name.Length == 0 || tags.Any(tag => string.Equals(tag.Name, name, StringComparison.OrdinalIgnoreCase))) continue;
+                tags.Add(new SubjectTag { Name = name });
+                if (tags.Count == 15) break;
+            }
+            return tags;
         }
 
         private static SubjectTag CloneTag(SubjectTag tag)
@@ -813,12 +884,56 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<Progress> Progress(string subject_id)
         {
-            var url = $"{HOST}/user/{_bgmOAuth.MyToken.UserId}/progress"
-                .SetQueryParams(new
+            if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
+            {
+                return _bgmCache.UpdateProgress(subject_id, new Progress
                 {
-                    subject_id
-                }).ToString();
-            var result = await GetReadOnlyJsonAsync<Progress>(url) ?? new Progress();
+                    SubjectId = int.TryParse(subject_id, out var anonymousSubjectId) ? anonymousSubjectId : 0,
+                    Eps = new List<EpStatusE>()
+                });
+            }
+            var subjectId = Uri.EscapeDataString(subject_id);
+            const int limit = 100;
+            var offset = 0;
+            var result = new Progress
+            {
+                SubjectId = int.TryParse(subject_id, out var parsedSubjectId) ? parsedSubjectId : 0,
+                Eps = new List<EpStatusE>()
+            };
+
+            while (true)
+            {
+                var url = $"{HOST}/v0/users/-/collections/{subjectId}/episodes"
+                    .SetQueryParams(new { limit, offset }).ToString();
+                var page = await GetReadOnlyJsonAsync<PagedUserEpisodeCollection>(url, allowNotFound: true);
+                var records = page?.Data ?? new List<UserEpisodeCollection>();
+                foreach (var record in records)
+                {
+                    if (record?.Episode == null || record.Episode.Id <= 0 ||
+                        (record.Type != (int)EpStatusType.watched &&
+                         record.Type != (int)EpStatusType.queue &&
+                         record.Type != (int)EpStatusType.drop))
+                    {
+                        continue;
+                    }
+
+                    var status = (EpStatusType)record.Type;
+                    result.Eps.Add(new EpStatusE
+                    {
+                        Id = record.Episode.Id,
+                        Status = new EpStatus
+                        {
+                            Id = status,
+                            CnName = status.GetCnName(),
+                            CssName = status.GetCssName(),
+                            UrlName = status.GetUrlName()
+                        }
+                    });
+                }
+
+                if (records.Count == 0 || offset + records.Count >= (page?.Total ?? records.Count)) break;
+                offset += records.Count;
+            }
             return _bgmCache.UpdateProgress(subject_id, result);
         }
 

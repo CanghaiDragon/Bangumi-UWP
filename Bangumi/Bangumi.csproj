@@ -168,6 +168,7 @@
       <DependentUpon>MainPage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Networking\NetworkTransport.cs" />
+    <Compile Include="Networking\BangumiWebSession.cs" />
     <Compile Include="ViewModels\CollectionViewModel.cs" />
     <Compile Include="ViewModels\DetailViewModel.cs" />
     <Compile Include="ViewModels\EpisodeViewModel.cs" />
@@ -182,6 +183,9 @@
     </Compile>
     <Compile Include="Views\TimeMachinePage.xaml.cs">
       <DependentUpon>TimeMachinePage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\LoginTransportProbePage.xaml.cs">
+      <DependentUpon>LoginTransportProbePage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Views\FriendsPage.xaml.cs">
       <DependentUpon>FriendsPage.xaml</DependentUpon>
@@ -324,6 +328,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Views\TimeMachinePage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\LoginTransportProbePage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

@@ -95,9 +95,9 @@ namespace Bangumi.Api.Services
             _useEchForOAuth = useEchForOAuth ?? throw new ArgumentNullException(nameof(useEchForOAuth));
         }
 
-        private bool UseEchForOAuth => _oauthTransportOverride != null && _useEchForOAuth != null && _useEchForOAuth();
+        private bool UseSelectedOAuthTransport => _oauthTransportOverride != null && _useEchForOAuth != null;
 
-        private async Task<T> SendEchFormAsync<T>(string path, IEnumerable<KeyValuePair<string, string>> fields)
+        private async Task<T> SendTransportFormAsync<T>(string path, IEnumerable<KeyValuePair<string, string>> fields)
         {
             byte[] body;
             using (var content = new FormUrlEncodedContent(fields))
@@ -118,26 +118,42 @@ namespace Bangumi.Api.Services
             }
 
             ApiTransportResponse response;
+            Debug.WriteLine($"[OAuth.Transport] REQUEST method=POST path=/{path} mode={(_useEchForOAuth() ? "ECH" : "System")}");
             try
             {
                 response = await _oauthTransportOverride(new Uri($"{OAuthHOST}/{path}"), "POST", headers, body).ConfigureAwait(false);
             }
             catch (Exception exception)
             {
-                throw new OAuthTransportException(0, "OAuth ECH transport failed.", exception);
+                throw new OAuthTransportException(0, "OAuth selected transport failed.", exception);
             }
             if (response == null)
             {
-                throw new OAuthTransportException(0, "OAuth ECH transport returned no response.");
+                Debug.WriteLine($"[OAuth.Transport] RESPONSE path=/{path} missing=true");
+                throw new OAuthTransportException(0, "OAuth selected transport returned no response.");
             }
+            var contentType = response.Headers != null && response.Headers.TryGetValue("Content-Type", out var responseContentType)
+                ? responseContentType.Split(';')[0]
+                : "unknown";
+            Debug.WriteLine($"[OAuth.Transport] RESPONSE path=/{path} status={response.StatusCode} bodyBytes={response.Body?.Length ?? 0} contentType={contentType}");
             if (response.StatusCode < 200 || response.StatusCode > 299)
             {
-                var errorBody = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
-                throw new OAuthTransportException(response.StatusCode, $"OAuth request failed with HTTP {response.StatusCode}: {errorBody}");
+                Debug.WriteLine($"[OAuth.Transport] REJECTED path=/{path} status={response.StatusCode}");
+                throw new OAuthTransportException(response.StatusCode, $"OAuth request failed with HTTP {response.StatusCode}.");
             }
 
             var json = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
-            return JsonSerializer.Deserialize<T>(json);
+            try
+            {
+                var result = JsonSerializer.Deserialize<T>(json);
+                Debug.WriteLine($"[OAuth.Transport] PARSE_SUCCESS path=/{path} resolved={!ReferenceEquals(result, null)}");
+                return result;
+            }
+            catch (Exception exception)
+            {
+                Debug.WriteLine($"[OAuth.Transport] PARSE_FAILED path=/{path} type={exception.GetType().Name}");
+                throw;
+            }
         }
 
         private sealed class OAuthTransportException : Exception
@@ -158,9 +174,9 @@ namespace Bangumi.Api.Services
                 try
                 {
                     DebugOutput.WriteLine($"第{i + 1}次尝试获取Token。");
-                    if (UseEchForOAuth)
+                    if (UseSelectedOAuthTransport)
                     {
-                        MyToken = await SendEchFormAsync<AccessToken>("access_token", new[]
+                        MyToken = await SendTransportFormAsync<AccessToken>("access_token", new[]
                         {
                             new KeyValuePair<string, string>("grant_type", "authorization_code"),
                             new KeyValuePair<string, string>("client_id", ClientId),
@@ -184,10 +200,12 @@ namespace Bangumi.Api.Services
                     }
                     MyToken.Expires = DateTime.Now.AddSeconds(MyToken.ExpiresIn).ToJsTick();
                     await SaveToken().ConfigureAwait(false);
+                    Debug.WriteLine($"[OAuth.Token] EXCHANGE_SUCCESS userIdPresent={MyToken.UserId > 0} expiresInPositive={MyToken.ExpiresIn > 0} scopePresent={!string.IsNullOrWhiteSpace(MyToken.Scope)}");
                     break;
                 }
                 catch (Exception e)
                 {
+                    Debug.WriteLine($"[OAuth.Token] EXCHANGE_ATTEMPT_FAILED attempt={i + 1} type={e.GetType().Name}");
                     DebugOutput.WriteLine($"第{i + 1}次尝试获取Token失败。");
                     DebugOutput.WriteLine(e.StackTrace);
                     await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
@@ -219,9 +237,9 @@ namespace Bangumi.Api.Services
             try
             {
                 AccessToken tokenStatus;
-                if (UseEchForOAuth)
+                if (UseSelectedOAuthTransport)
                 {
-                    tokenStatus = await SendEchFormAsync<AccessToken>("token_status", Array.Empty<KeyValuePair<string, string>>());
+                    tokenStatus = await SendTransportFormAsync<AccessToken>("token_status", Array.Empty<KeyValuePair<string, string>>());
                 }
                 else
                 {
@@ -279,9 +297,9 @@ namespace Bangumi.Api.Services
             {
                 try
                 {
-                    if (UseEchForOAuth)
+                    if (UseSelectedOAuthTransport)
                     {
-                        MyToken = await SendEchFormAsync<AccessToken>("access_token", new[]
+                        MyToken = await SendTransportFormAsync<AccessToken>("access_token", new[]
                         {
                             new KeyValuePair<string, string>("grant_type", "refresh_token"),
                             new KeyValuePair<string, string>("client_id", ClientId),

@@ -39,7 +39,7 @@
                 Grid.Row="3"
                 Grid.Column="0"
                 HorizontalAlignment="Right"
-                Content="登  录"
+                Content="登录并授权"
                 Width="80"
                 Margin="5"
                 Click="LoginButton_Click"/>

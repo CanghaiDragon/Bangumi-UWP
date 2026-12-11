@@ -14,6 +14,14 @@
     Loading="Page_Loading"
     Background="{ThemeResource SystemChromeLowColor}">
 
+    <Page.Resources>
+        <MenuFlyout x:Key="AccountFlyout">
+            <MenuFlyoutItem Text="时光机" Click="TimeMachineMenuItem_Click"/>
+            <MenuFlyoutItem Text="退出登录" Click="LogoutMenuItem_Click"/>
+            <MenuFlyoutItem Text="登录并授权" Click="TransportProbeMenuItem_Click"/>
+        </MenuFlyout>
+    </Page.Resources>
+
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="auto"/>
@@ -75,12 +83,10 @@
                     </AppBarButton>
                     <AppBarButton x:Name="LoginButton"
                                   Width="48"
-                                  Click="LoginButton_Click">
-                        <Grid Padding="-8">
-                            <ProgressRing Height="40" Width="40"
-                                          Visibility="Visible"
-                                          IsActive="True"/>
-                            <Ellipse VerticalAlignment="Center" Height="48" Width="48">
+                                  Click="LoginButton_Click"
+                                  ToolTipService.ToolTip="账户">
+                        <Grid Width="32" Height="32">
+                            <Ellipse VerticalAlignment="Center" HorizontalAlignment="Center" Height="32" Width="32">
                                 <Ellipse.Fill>
                                     <ImageBrush x:Name="AvaterImage" Stretch="UniformToFill"/>
                                 </Ellipse.Fill>
@@ -113,7 +119,7 @@
                         <Setter Target="NetworkErrorButton.Width" Value="36"/>
                         <Setter Target="RefreshButton.Width" Value="36"/>
                         <Setter Target="SearchButton.Width" Value="36"/>
-                        <Setter Target="LoginButton.Width" Value="36"/>
+                        <Setter Target="LoginButton.Width" Value="48"/>
                         <Setter Target="SettingButton.Width" Value="36"/>
                     </VisualState.Setters>
                 </VisualState>
