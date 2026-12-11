@@ -135,10 +135,12 @@ namespace Bangumi
                 EncryptionHelper.DecryptionAsync,
 #if BANGUMI_ECH_X64
                 SendBangumiApiWithSelectedTransportAsync,
-                () => SettingHelper.UseEchForBangumiNetwork);
+                () => SettingHelper.UseEchForBangumiNetwork,
+                SendBangumiPublicPageWithSelectedTransportAsync);
 #else
                 null,
-                null);
+                null,
+                SendBangumiPublicPageWithSelectedTransportAsync);
 #endif
 
             if (SettingHelper.UseBangumiData)
@@ -210,20 +212,11 @@ namespace Bangumi
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
-        private async void LoginButton_Click(object sender, RoutedEventArgs e)
+        private void LoginButton_Click(object sender, RoutedEventArgs e)
         {
             if (BangumiApi.BgmOAuth.IsLogin)
             {
-                string choice = "";
-                var msgDialog = new Windows.UI.Popups.MessageDialog("确定要退出登录吗？") { Title = "注销" };
-                msgDialog.Commands.Add(new Windows.UI.Popups.UICommand("确定", uiCommand => { choice = uiCommand.Label; }));
-                msgDialog.Commands.Add(new Windows.UI.Popups.UICommand("取消", uiCommand => { choice = uiCommand.Label; }));
-                await msgDialog.ShowAsync();
-                if (choice == "确定")
-                {
-                    BangumiApi.BgmOAuth.DeleteUserFiles();
-                    this.Frame.Navigate(typeof(LoginPage), null, new DrillInNavigationTransitionInfo());
-                }
+                NavigateToPage(typeof(TimeMachinePage), null, new DrillInNavigationTransitionInfo());
             }
             else
             {
@@ -345,6 +338,26 @@ namespace Bangumi
             };
         }
 #endif
+
+        internal static async Task<ApiTransportResponse> SendBangumiPublicPageWithSelectedTransportAsync(
+            Uri uri, string method, IDictionary<string, string> headers, byte[] body)
+        {
+            var response = await SelectedNetworkTransport.SendAsync(new NetworkRequest
+            {
+                Uri = uri,
+                Method = method,
+                Headers = headers,
+                Body = body,
+                Timeout = TimeSpan.FromSeconds(30),
+                Category = NetworkRequestCategory.Api
+            });
+            return new ApiTransportResponse
+            {
+                StatusCode = response.StatusCode,
+                Headers = response.Headers,
+                Body = response.Body
+            };
+        }
     }
 
 }

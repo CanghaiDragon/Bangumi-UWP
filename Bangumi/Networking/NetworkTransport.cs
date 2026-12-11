@@ -79,6 +79,8 @@ namespace Bangumi.Networking
 
     public static class NetworkImageLoader
     {
+        private static int _invalidImageSourceLogged;
+
         private sealed class SharedImageDownload
         {
             public CancellationTokenSource Cancellation { get; } = new CancellationTokenSource();
@@ -89,13 +91,19 @@ namespace Bangumi.Networking
         private static readonly object DownloadsLock = new object();
         private static readonly Dictionary<string, SharedImageDownload> Downloads = new Dictionary<string, SharedImageDownload>(StringComparer.Ordinal);
 
-        public static async Task<BitmapImage> LoadBitmapAsync(Uri uri, CancellationToken cancellationToken = default(CancellationToken))
+        public static async Task<BitmapImage> LoadBitmapAsync(Uri uri, CancellationToken cancellationToken = default(CancellationToken), string diagnosticTag = null)
         {
             if (uri == null) throw new ArgumentNullException(nameof(uri));
             if (!SelectedNetworkTransport.IsEchEnabled)
+            {
+                if (!string.IsNullOrWhiteSpace(diagnosticTag))
+                    Debug.WriteLine($"[{diagnosticTag}] REQUEST_ROUTE route=system-imageex");
                 return new BitmapImage { UriSource = uri };
+            }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (!string.IsNullOrWhiteSpace(diagnosticTag))
+                Debug.WriteLine($"[{diagnosticTag}] REQUEST_START mode=ECH host={uri.Host}");
             var key = uri.AbsoluteUri;
             SharedImageDownload download;
             lock (DownloadsLock)
@@ -118,14 +126,22 @@ namespace Bangumi.Networking
             try
             {
                 var bytes = await AwaitWithCancellation(download.Task, cancellationToken);
-                var image = new BitmapImage();
-                using (var stream = new InMemoryRandomAccessStream())
-                {
-                    await stream.WriteAsync(CryptographicBuffer.CreateFromByteArray(bytes));
-                    stream.Seek(0);
-                    await image.SetSourceAsync(stream);
-                }
+                var image = await CreateBitmapAsync(bytes);
+                if (!string.IsNullOrWhiteSpace(diagnosticTag))
+                    Debug.WriteLine($"[{diagnosticTag}] REQUEST_SUCCESS bytes={bytes.Length}");
                 return image;
+            }
+            catch (OperationCanceledException)
+            {
+                if (!string.IsNullOrWhiteSpace(diagnosticTag))
+                    Debug.WriteLine($"[{diagnosticTag}] REQUEST_CANCELED");
+                throw;
+            }
+            catch (Exception ex)
+            {
+                if (!string.IsNullOrWhiteSpace(diagnosticTag))
+                    Debug.WriteLine($"[{diagnosticTag}] REQUEST_FAILED type={ex.GetType().Name}");
+                throw;
             }
             finally
             {
@@ -141,6 +157,60 @@ namespace Bangumi.Networking
                     }
                 }
             }
+        }
+
+        public static async Task<BitmapImage> LoadBitmapViaSelectedTransportAsync(Uri uri, CancellationToken cancellationToken = default(CancellationToken), string diagnosticTag = null)
+        {
+            var invalidReason = GetInvalidImageUriReason(uri);
+            if (invalidReason != null)
+            {
+                if (!string.IsNullOrWhiteSpace(diagnosticTag))
+                    Debug.WriteLine($"[{diagnosticTag}] SOURCE_INVALID reason={invalidReason}");
+                if (System.Threading.Interlocked.Exchange(ref _invalidImageSourceLogged, 1) == 0)
+                    Debug.WriteLine($"[Image.Transport] SOURCE_INVALID reason={invalidReason}; further invalid avatar sources are summarized by [Friends] parser counts.");
+                return null;
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!string.IsNullOrWhiteSpace(diagnosticTag))
+                Debug.WriteLine($"[{diagnosticTag}] REQUEST_START mode={(SelectedNetworkTransport.IsEchEnabled ? "ECH" : "System")} host={uri.Host}");
+            try
+            {
+                var bytes = await DownloadImageBytesAsync(uri, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                var image = await CreateBitmapAsync(bytes);
+                if (!string.IsNullOrWhiteSpace(diagnosticTag))
+                    Debug.WriteLine($"[{diagnosticTag}] REQUEST_SUCCESS bytes={bytes.Length}");
+                return image;
+            }
+            catch (Exception ex)
+            {
+                if (!string.IsNullOrWhiteSpace(diagnosticTag))
+                    Debug.WriteLine($"[{diagnosticTag}] REQUEST_FAILED type={ex.GetType().Name}");
+                else
+                    Debug.WriteLine($"[Image.Transport] REQUEST_FAILED host={uri.Host} type={ex.GetType().Name}");
+                throw;
+            }
+        }
+
+        private static string GetInvalidImageUriReason(Uri uri)
+        {
+            if (uri == null) return "null";
+            if (!uri.IsAbsoluteUri) return "relative";
+            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return $"unsupported_scheme:{uri.Scheme}";
+            if (string.IsNullOrWhiteSpace(uri.Host)) return "missing_host";
+            return null;
+        }
+
+        private static async Task<BitmapImage> CreateBitmapAsync(byte[] bytes)
+        {
+            var image = new BitmapImage();
+            using (var stream = new InMemoryRandomAccessStream())
+            {
+                await stream.WriteAsync(CryptographicBuffer.CreateFromByteArray(bytes));
+                stream.Seek(0);
+                await image.SetSourceAsync(stream);
+            }
+            return image;
         }
 
         private static async Task<byte[]> DownloadImageBytesAsync(Uri uri, CancellationToken cancellationToken)

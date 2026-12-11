@@ -8,10 +8,13 @@ namespace Bangumi.Api.Services
     {
         Task<User> User();
         Task<User> User(int userId);
+        Task<User> User(string userId);
+        Task<List<UserFriend>> UserFriends(string userId);
         Task<List<Watching>> Watching();
         Task<CollectionE> Collections(SubjectType subjectType);
         Task<CollectionE> Collections(SubjectType subjectType, bool refresh);
         Task<Collection> Collections(SubjectType subjectType, CollectionStatusType status, int offset, int limit);
+        Task<UserProfileHtml> UserProfile(string username);
         Task<SubjectLarge> Subject(string subjectId);
         Task<SubjectLarge> SubjectEp(string subjectId);
         Task<UserPrivacy> GetPrivacyAsync();

@@ -1,0 +1,83 @@
+using Bangumi.Api;
+using Bangumi.Helper;
+using Bangumi.ViewModels;
+using System;
+using System.Threading.Tasks;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media.Animation;
+using Windows.UI.Xaml.Navigation;
+
+namespace Bangumi.Views
+{
+    public sealed partial class TimeMachinePage : Page, IPageStatus
+    {
+        public TimeMachineViewModel ViewModel { get; } = new TimeMachineViewModel();
+        private bool _initialized;
+        private string _requestedUserId;
+        public bool IsLoading => ViewModel.IsLoading;
+
+        public TimeMachinePage()
+        {
+            InitializeComponent();
+        }
+
+        protected override void OnNavigatedTo(NavigationEventArgs e)
+        {
+            var requestedUserId = e.Parameter as string;
+            if (!string.Equals(_requestedUserId, requestedUserId, StringComparison.Ordinal))
+            {
+                _requestedUserId = requestedUserId;
+                _initialized = false;
+                ViewModel.ResetForNewUser();
+            }
+            base.OnNavigatedTo(e);
+        }
+
+        private async void Page_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (!BangumiApi.BgmOAuth.IsLogin)
+            {
+                MainPage.RootPage.Frame.Navigate(typeof(LoginPage), null, new DrillInNavigationTransitionInfo());
+                return;
+            }
+            if (_initialized) return;
+            _initialized = true;
+            await ViewModel.InitializeAsync(_requestedUserId);
+            LoadIntroductionMarkup();
+            MainPage.RootPage.PageStatusChanged();
+        }
+
+        public async Task Refresh()
+        {
+            await ViewModel.InitializeAsync(_requestedUserId);
+            LoadIntroductionMarkup();
+            MainPage.RootPage.PageStatusChanged();
+        }
+
+        private void LoadIntroductionMarkup()
+        {
+            // Only the fixed local document script is enabled for tappable spoiler text.
+            IntroductionWebView.Settings.IsJavaScriptEnabled = true;
+            IntroductionWebView.Height = Math.Max(220, Math.Min(1800, ViewModel.Introduction.Length * 0.38));
+            IntroductionWebView.NavigateToString(ViewModel.IntroductionDocument);
+        }
+
+        private void IntroductionWebView_NavigationStarting(WebView sender, WebViewNavigationStartingEventArgs args)
+        {
+            if (args.Uri != null && !string.Equals(args.Uri.Scheme, "about", System.StringComparison.OrdinalIgnoreCase))
+                args.Cancel = true;
+        }
+
+        private void CollectionsButton_Click(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(CollectionPage), null, new DrillInNavigationTransitionInfo());
+        }
+
+        private void FriendsButton_Click(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(FriendsPage), null, new DrillInNavigationTransitionInfo());
+        }
+
+    }
+}

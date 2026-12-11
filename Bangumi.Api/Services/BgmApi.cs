@@ -22,17 +22,20 @@ namespace Bangumi.Api.Services
         private readonly IBgmCache _bgmCache;
         private readonly IBgmOAuth _bgmOAuth;
         private Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> _apiTransportOverride;
+        private Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> _publicPageTransportOverride;
         private Func<bool> _useEchForApi;
 
         public BgmApi(
             IBgmCache bgmCache,
             IBgmOAuth bgmOAuth,
             Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> apiTransportOverride = null,
-            Func<bool> useEchForApi = null)
+            Func<bool> useEchForApi = null,
+            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> publicPageTransportOverride = null)
         {
             _bgmCache = bgmCache ?? throw new ArgumentNullException(nameof(bgmCache));
             _bgmOAuth = bgmOAuth ?? throw new ArgumentNullException(nameof(bgmOAuth));
             _apiTransportOverride = apiTransportOverride;
+            _publicPageTransportOverride = publicPageTransportOverride ?? apiTransportOverride;
             _useEchForApi = useEchForApi;
 
             FlurlHttp
@@ -109,6 +112,12 @@ namespace Bangumi.Api.Services
         {
             _apiTransportOverride = apiTransportOverride ?? throw new ArgumentNullException(nameof(apiTransportOverride));
             _useEchForApi = useEchForApi ?? throw new ArgumentNullException(nameof(useEchForApi));
+        }
+
+        internal void ConfigurePublicPageTransport(
+            Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> publicPageTransportOverride)
+        {
+            _publicPageTransportOverride = publicPageTransportOverride ?? throw new ArgumentNullException(nameof(publicPageTransportOverride));
         }
 
         private bool UseEchForApi => _apiTransportOverride != null && _useEchForApi != null && _useEchForApi();
@@ -191,7 +200,14 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<User> User(int userId)
         {
-            var user = await GetReadOnlyJsonAsync<User>($"{HOST}/user/{userId}");
+            return await User(userId.ToString());
+        }
+
+        public async Task<User> User(string userId)
+        {
+            if (string.IsNullOrWhiteSpace(userId))
+                throw new ArgumentException("A Bangumi user identifier is required.", nameof(userId));
+            var user = await GetPublicJsonAsync<User>(new Uri($"{HOST}/user/{Uri.EscapeDataString(userId)}"), "UserProfile.UserJson");
             user.Avatar?.ConvertImageHttpToHttps();
             return user;
         }
@@ -268,6 +284,111 @@ namespace Bangumi.Api.Services
                 throw new InvalidOperationException("Unable to resolve the current Bangumi username.");
             }
             return await FetchCollectionsPageAsync(user.UserName, subjectType, status, offset, limit);
+        }
+
+        public async Task<UserProfileHtml> UserProfile(string username)
+        {
+            if (string.IsNullOrWhiteSpace(username))
+            {
+                throw new ArgumentException("A Bangumi username is required.", nameof(username));
+            }
+
+            var uri = new Uri($"https://bgm.tv/user/{Uri.EscapeDataString(username)}");
+            Bangumi.Api.Common.DebugOutput.WriteLine("[TimeMachine.Profile] HTML_REQUEST_START host=bgm.tv");
+            var html = await GetPublicHtmlAsync(uri, "TimeMachine.Profile");
+
+            var profile = UserProfileHtmlParser.Parse(html);
+            Bangumi.Api.Common.DebugOutput.WriteLine(
+                $"[TimeMachine.Profile] HTML_PARSE_SUCCESS introChars={profile.Introduction.Length} statsTypes={profile.Statistics.Count}");
+            return profile;
+        }
+
+        public async Task<List<UserFriend>> UserFriends(string userId)
+        {
+            if (string.IsNullOrWhiteSpace(userId))
+                throw new ArgumentException("A Bangumi user identifier is required.", nameof(userId));
+
+            var uri = new Uri($"https://bgm.tv/user/{Uri.EscapeDataString(userId)}/friends");
+            Bangumi.Api.Common.DebugOutput.WriteLine("[Friends] HTML_REQUEST_START host=bgm.tv");
+            var html = await GetPublicHtmlAsync(uri, "Friends");
+            var friends = UserFriendsHtmlParser.Parse(html, out var diagnostics);
+#if DEBUG && !BANGUMI_DEBUG_OUTPUT
+            System.Diagnostics.Debug.WriteLine(
+                $"[Friends] HTML_PARSE_SUCCESS rows={diagnostics.RowCount} friends={diagnostics.FriendCount} avatarTags={diagnostics.AvatarTagCount} styleAttrs={diagnostics.StyleAttributeCount} cssUrls={diagnostics.CssUrlCount} validAvatarUrls={diagnostics.ValidAvatarUrlCount} missingOrInvalidAvatarUrls={diagnostics.MissingOrInvalidAvatarUrlCount}");
+#endif
+            Bangumi.Api.Common.DebugOutput.WriteLine(
+                $"[Friends] HTML_PARSE_SUCCESS rows={diagnostics.RowCount} friends={diagnostics.FriendCount} avatarTags={diagnostics.AvatarTagCount} styleAttrs={diagnostics.StyleAttributeCount} cssUrls={diagnostics.CssUrlCount} validAvatarUrls={diagnostics.ValidAvatarUrlCount} missingOrInvalidAvatarUrls={diagnostics.MissingOrInvalidAvatarUrlCount}");
+            return friends;
+        }
+
+        private async Task<string> GetPublicHtmlAsync(Uri uri, string logPrefix)
+        {
+            try
+            {
+                string html;
+                if (_publicPageTransportOverride != null)
+                {
+                    // Public HTML requests intentionally carry no OAuth token or Cookie.
+                    var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["User-Agent"] = "Bangumi UWP",
+                        ["Accept"] = "text/html"
+                    };
+                    var response = await _publicPageTransportOverride(uri, "GET", headers, null);
+                    if (response == null || response.StatusCode < 200 || response.StatusCode > 299)
+                    {
+                        var statusCode = response?.StatusCode ?? 0;
+                        Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] HTML_REQUEST_FAILED status={statusCode}");
+                        throw new HttpRequestException($"Bangumi public page request failed with HTTP {statusCode}.");
+                    }
+                    html = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+                }
+                else
+                {
+                    throw new InvalidOperationException("A selected transport is required for public Bangumi HTML requests.");
+                }
+
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] HTML_REQUEST_SUCCESS");
+                return html;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] HTML_REQUEST_EXCEPTION type={ex.GetType().Name}");
+                throw;
+            }
+        }
+
+        private async Task<T> GetPublicJsonAsync<T>(Uri uri, string logPrefix)
+        {
+            if (_publicPageTransportOverride == null)
+                throw new InvalidOperationException("A selected transport is required for public Bangumi API requests.");
+
+            try
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] REQUEST_START host={uri.Host}");
+                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["User-Agent"] = "Bangumi UWP",
+                    ["Accept"] = "application/json"
+                };
+                var response = await _publicPageTransportOverride(uri, "GET", headers, null);
+                if (response == null || response.StatusCode < 200 || response.StatusCode > 299)
+                {
+                    var statusCode = response?.StatusCode ?? 0;
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] REQUEST_FAILED status={statusCode}");
+                    throw new HttpRequestException($"Bangumi public API request failed with HTTP {statusCode}.");
+                }
+
+                var json = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+                var result = JsonSerializer.Deserialize<T>(json, ReadOnlyApiJsonOptions);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] REQUEST_SUCCESS resolved={result != null}");
+                return result;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] REQUEST_EXCEPTION type={ex.GetType().Name}");
+                throw;
+            }
         }
 
         private async Task<Collection> FetchCollectionsPageAsync(string username, SubjectType subjectType, CollectionStatusType status, int offset, int limit)
