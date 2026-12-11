@@ -1,6 +1,9 @@
 ﻿using Bangumi.Api.Models;
 using Bangumi.ViewModels;
 using System.ComponentModel;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Windows.UI.Xaml;
@@ -50,9 +53,39 @@ namespace Bangumi.ContentDialogs
             get => _isLoading;
             set
             {
-                Set(ref _isLoading, value);
+                if (Set(ref _isLoading, value))
+                {
+                    OnPropertyChanged(nameof(CanSubmit));
+                }
             }
         }
+
+        private string _tagsText = string.Empty;
+        public string TagsText
+        {
+            get => _tagsText;
+            set
+            {
+                if (Set(ref _tagsText, value ?? string.Empty))
+                {
+                    OnPropertyChanged(nameof(Tags));
+                    OnPropertyChanged(nameof(TagValidationMessage));
+                    OnPropertyChanged(nameof(CanSubmit));
+                }
+            }
+        }
+
+        public List<string> Tags => ParseTags(TagsText);
+        public bool CanSubmit => !IsLoading && Tags.Count <= 10;
+        public string TagValidationMessage => Tags.Count > 10 ? "最多只能添加10个标签。" : string.Empty;
+        private string _userTagsStatus = string.Empty;
+        public string UserTagsStatus
+        {
+            get => _userTagsStatus;
+            private set => Set(ref _userTagsStatus, value);
+        }
+        public ObservableCollection<SubjectTag> CommonTags { get; } = new ObservableCollection<SubjectTag>();
+        public ObservableCollection<SubjectTag> MyTags { get; } = new ObservableCollection<SubjectTag>();
 
         private int _rate;
         public int Rate
@@ -86,9 +119,26 @@ namespace Bangumi.ContentDialogs
 
         public CollectionStatusType? CollectionStatus { get; private set; }
         private readonly Task<CollectionStatusE> SubjectStatusTask;
+        private readonly Func<Task<List<SubjectTag>>> CommonTagsProvider;
+        private readonly Func<Task<List<SubjectTag>>> UserTagsProvider;
+        private readonly bool ShouldFetchCommonTags;
 
-        public CollectionEditContentDialog(SubjectType subjectType, Task<CollectionStatusE> subjectStatusTask)
+        public CollectionEditContentDialog(
+            SubjectType subjectType,
+            Task<CollectionStatusE> subjectStatusTask,
+            IEnumerable<SubjectTag> commonTags = null,
+            Func<Task<List<SubjectTag>>> commonTagsProvider = null,
+            Func<Task<List<SubjectTag>>> userTagsProvider = null)
         {
+            ShouldFetchCommonTags = commonTags == null;
+            foreach (var tag in (commonTags ?? Enumerable.Empty<SubjectTag>())
+                .Where(tag => tag != null && !string.IsNullOrWhiteSpace(tag.Name))
+                .GroupBy(tag => tag.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .Take(15))
+            {
+                CommonTags.Add(tag);
+            }
             this.InitializeComponent();
             switch (subjectType)
             {
@@ -114,6 +164,8 @@ namespace Bangumi.ContentDialogs
                     break;
             }
             SubjectStatusTask = subjectStatusTask;
+            CommonTagsProvider = commonTagsProvider;
+            UserTagsProvider = userTagsProvider;
         }
 
         private void StatusRadioButton_Checked(object sender, RoutedEventArgs e)
@@ -124,16 +176,103 @@ namespace Bangumi.ContentDialogs
         private async void ContentDialog_Loaded(object sender, RoutedEventArgs e)
         {
             var subjectStatus = await SubjectStatusTask;
-            IsLoading = false;
             CollectionStatus = subjectStatus.Status?.Id;
             Rate = subjectStatus.Rating;
             Comment = subjectStatus.Comment;
             Privacy = subjectStatus.Private == 1;
+            var selectedTags = subjectStatus.Tags ?? new List<string>();
+            TagsText = string.Join(" ", selectedTags
+                .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                .Distinct(StringComparer.OrdinalIgnoreCase));
+
+            if (ShouldFetchCommonTags && CommonTagsProvider != null)
+            {
+                try
+                {
+                    AddSuggestions(CommonTags, await CommonTagsProvider(), 15);
+                }
+                catch (Exception ex)
+                {
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Collection.Tags] UI_LOAD_FAILED type={ex.GetType().Name}");
+                }
+            }
 
             if (CollectionStatus != null)
             {
-                StatusPanel.Children.Cast<RadioButton>().FirstOrDefault(c => c?.Tag?.ToString() == CollectionStatus?.GetValue()).IsChecked = true;
+                var selectedStatus = StatusPanel.Children.Cast<RadioButton>()
+                    .FirstOrDefault(c => c?.Tag?.ToString() == CollectionStatus?.GetValue());
+                if (selectedStatus != null) selectedStatus.IsChecked = true;
             }
+
+            IsLoading = false;
+            if (UserTagsProvider != null)
+            {
+                UserTagsStatus = "正在读取账号历史标签…";
+                _ = LoadUserTagsAsync();
+            }
+        }
+
+        private async Task LoadUserTagsAsync()
+        {
+            try
+            {
+                AddSuggestions(MyTags, await UserTagsProvider(), 15);
+                UserTagsStatus = MyTags.Count == 0 ? "历史收藏中暂无标签" : string.Empty;
+            }
+            catch (Exception ex)
+            {
+                UserTagsStatus = "历史标签暂时无法获取";
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Collection.MyTags] UI_LOAD_FAILED type={ex.GetType().Name}");
+            }
+        }
+
+        private static void AddSuggestions(
+            ObservableCollection<SubjectTag> target,
+            IEnumerable<SubjectTag> suggestions,
+            int limit)
+        {
+            target.Clear();
+            foreach (var tag in (suggestions ?? Enumerable.Empty<SubjectTag>())
+                .Where(item => item != null && !string.IsNullOrWhiteSpace(item.Name))
+                .GroupBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .Take(limit))
+            {
+                target.Add(tag);
+            }
+        }
+
+        private void SuggestedTag_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(sender is Button button) || !(button.Tag is string tag) || string.IsNullOrWhiteSpace(tag))
+            {
+                return;
+            }
+
+            var tags = Tags;
+            var index = tags.FindIndex(existing => string.Equals(existing, tag, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0)
+            {
+                tags.RemoveAt(index);
+            }
+            else
+            {
+                tags.Add(tag);
+            }
+
+            TagsText = string.Join(" ", tags);
+        }
+
+        private static List<string> ParseTags(string value)
+        {
+            return (value ?? string.Empty)
+                .Split(new[] { ' ', '\t', '\r', '\n', ',', '，' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(tag => tag.Trim())
+                .Where(tag => tag.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
     }
 }

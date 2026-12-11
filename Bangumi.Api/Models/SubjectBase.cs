@@ -1,5 +1,6 @@
 ﻿using Bangumi.Api.Common;
 using System.Text.Json.Serialization;
+using System.Collections.Generic;
 
 namespace Bangumi.Api.Models
 {
@@ -59,6 +60,12 @@ namespace Bangumi.Api.Models
         [JsonPropertyName("images")]
         public Images Images { get; set; }
 
+        /// <summary>
+        /// 条目公共标签。
+        /// </summary>
+        [JsonPropertyName("tags")]
+        public List<SubjectTag> Tags { get; set; }
+
         public string AirWeekdayCn => AirWeekday switch
         {
             1 => "星期一",
@@ -88,7 +95,8 @@ namespace Bangumi.Api.Models
                    NameCn.EqualsExT(s.NameCn) &&
                    Summary.EqualsExT(s.Summary) &&
                    AirDate.EqualsExT(s.AirDate) &&
-                   Images.EqualsExT(s.Images);
+                   Images.EqualsExT(s.Images) &&
+                   Tags.SequenceEqualExT(s.Tags);
         }
 
         // override object.GetHashCode

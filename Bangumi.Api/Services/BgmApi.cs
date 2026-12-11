@@ -4,12 +4,14 @@ using Bangumi.Api.Models;
 using Flurl;
 using Flurl.Http;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Bangumi.Api.Services
@@ -21,6 +23,14 @@ namespace Bangumi.Api.Services
         private static readonly JsonSerializerOptions ReadOnlyApiJsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
         private readonly IBgmCache _bgmCache;
         private readonly IBgmOAuth _bgmOAuth;
+        private sealed class UserTagsCacheEntry
+        {
+            public DateTime LoadedAtUtc { get; set; }
+            public List<SubjectTag> Tags { get; set; }
+        }
+        private readonly ConcurrentDictionary<string, UserTagsCacheEntry> _userTagsCache =
+            new ConcurrentDictionary<string, UserTagsCacheEntry>();
+        private long _userTagsCacheVersion;
         private Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> _apiTransportOverride;
         private Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> _publicPageTransportOverride;
         private Func<bool> _useEchForApi;
@@ -73,6 +83,7 @@ namespace Bangumi.Api.Services
             [System.Text.Json.Serialization.JsonPropertyName("volumes")] public int? Volumes { get; set; }
             [System.Text.Json.Serialization.JsonPropertyName("rating")] public Rating Rating { get; set; }
             [System.Text.Json.Serialization.JsonPropertyName("collection")] public SubjectCollection Collection { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("tags")] public List<SubjectTag> Tags { get; set; }
         }
 
         private sealed class V0Paged<T>
@@ -471,6 +482,7 @@ namespace Bangumi.Api.Services
                 Rank = dto.Rating?.Rank ?? 0,
                 Rating = dto.Rating,
                 Collection = dto.Collection,
+                Tags = dto.Tags ?? new List<SubjectTag>(),
                 Eps = episodesTask.Result,
                 Staff = relatedPersons.Count == 0 ? null : relatedPersons.Select(person => new Person
                 {
@@ -635,6 +647,128 @@ namespace Bangumi.Api.Services
         }
 
         /// <summary>
+        /// 获取条目的公共标签建议。
+        /// </summary>
+        public async Task<List<SubjectTag>> SubjectTags(string subjectId)
+        {
+            var uri = new Uri($"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}");
+            Bangumi.Api.Common.DebugOutput.WriteLine(
+                $"[Collection.Tags] REQUEST_START mode={(UseEchForApi ? "ECH" : "System")} host={uri.Host}");
+            try
+            {
+                var subject = await GetReadOnlyJsonAsync<V0Subject>(uri.ToString());
+                var tags = subject?.Tags ?? new List<SubjectTag>();
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Collection.Tags] REQUEST_SUCCESS count={tags.Count}");
+                return tags;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Collection.Tags] REQUEST_FAILED type={ex.GetType().Name}");
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// 汇总当前账号在该类型全部收藏中使用过的标签，并按使用频次排序。
+        /// </summary>
+        public async Task<List<SubjectTag>> UserTags(SubjectType subjectType)
+        {
+            if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
+            {
+                throw new InvalidOperationException("请先登录 Bangumi 账号。");
+            }
+
+            var cacheKey = $"{_bgmOAuth.MyToken.UserId}:{(int)subjectType}";
+            if (_userTagsCache.TryGetValue(cacheKey, out var cached) &&
+                DateTime.UtcNow - cached.LoadedAtUtc < TimeSpan.FromHours(1))
+            {
+                return cached.Tags.Select(CloneTag).ToList();
+            }
+
+            Bangumi.Api.Common.DebugOutput.WriteLine(
+                $"[Collection.MyTags] REQUEST_START mode={(UseEchForApi ? "ECH" : "System")} subjectType={(int)subjectType}");
+            var cacheVersion = Interlocked.Read(ref _userTagsCacheVersion);
+            try
+            {
+                var user = await User(_bgmOAuth.MyToken.UserId);
+                var username = user?.UserName;
+                if (string.IsNullOrWhiteSpace(username))
+                {
+                    throw new InvalidOperationException("无法获取当前账号名称。");
+                }
+
+                const int pageSize = 50;
+                var counts = new Dictionary<string, SubjectTag>(StringComparer.OrdinalIgnoreCase);
+                var offset = 0;
+                var total = 0;
+                var pageCount = 0;
+                do
+                {
+                    var url = $"{HOST}/v0/users/{Uri.EscapeDataString(username)}/collections"
+                        .SetQueryParams(new { subject_type = (int)subjectType, limit = pageSize, offset })
+                        .ToString();
+                    var page = await GetReadOnlyJsonAsync<PagedUserCollection>(url);
+                    if (page == null) break;
+
+                    total = page.Total;
+                    foreach (var collection in page.Data ?? new List<UserSubjectCollection>())
+                    {
+                        var itemTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var tag in collection?.Tags ?? new List<string>())
+                        {
+                            var name = tag?.Trim();
+                            if (string.IsNullOrWhiteSpace(name) || !itemTags.Add(name)) continue;
+                            if (!counts.TryGetValue(name, out var suggestion))
+                            {
+                                suggestion = new SubjectTag { Name = name };
+                                counts.Add(name, suggestion);
+                            }
+                            suggestion.Count++;
+                        }
+                    }
+
+                    pageCount++;
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Collection.MyTags] PAGE_SUCCESS page={pageCount} offset={offset} fetched={page.Data?.Count ?? 0} total={total}");
+                    var fetched = page.Data?.Count ?? 0;
+                    if (fetched == 0) break;
+                    offset += page.Limit > 0 ? page.Limit : pageSize;
+                }
+                while (offset < total);
+
+                var tags = counts.Values
+                    .OrderByDescending(tag => tag.Count)
+                    .ThenBy(tag => tag.Name, StringComparer.OrdinalIgnoreCase)
+                    .Take(15)
+                    .ToList();
+                if (cacheVersion == Interlocked.Read(ref _userTagsCacheVersion))
+                {
+                    _userTagsCache[cacheKey] = new UserTagsCacheEntry
+                    {
+                        LoadedAtUtc = DateTime.UtcNow,
+                        Tags = tags.Select(CloneTag).ToList()
+                    };
+                }
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Collection.MyTags] AGGREGATE_SUCCESS pages={pageCount} tags={tags.Count}");
+                return tags;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Collection.MyTags] REQUEST_FAILED type={ex.GetType().Name}");
+                throw;
+            }
+        }
+
+        private static SubjectTag CloneTag(SubjectTag tag)
+        {
+            return new SubjectTag { Name = tag?.Name, Count = tag?.Count ?? 0, TotalCount = tag?.TotalCount ?? 0 };
+        }
+
+        /// <summary>
         /// 获取指定条目收藏信息，批量。
         /// </summary>
         /// <param name="subjectId"></param>
@@ -699,19 +833,25 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<CollectionStatusE> UpdateStatus(
             string subjectId, CollectionStatusType collectionStatusEnum,
-            string comment = "", string rating = "", string privacy = "0")
+            string comment = "", string rating = "", string privacy = "0", string tags = null)
         {
             CollectionStatusE result;
             var url = $"{HOST}/collection/{subjectId}/update";
+            var formFields = new Dictionary<string, string>
+            {
+                ["status"] = collectionStatusEnum.GetValue(),
+                ["comment"] = comment,
+                ["rating"] = rating,
+                ["privacy"] = privacy
+            };
+            if (tags != null)
+            {
+                formFields["tags"] = tags;
+            }
+
             if (UseEchForApi)
             {
-                var body = await EncodeFormAsync(new[]
-                {
-                    new KeyValuePair<string, string>("status", collectionStatusEnum.GetValue()),
-                    new KeyValuePair<string, string>("comment", comment),
-                    new KeyValuePair<string, string>("rating", rating),
-                    new KeyValuePair<string, string>("privacy", privacy)
-                });
+                var body = await EncodeFormAsync(formFields);
                 var response = await SendEchApiAsync(new Uri(url), "POST",
                     new Dictionary<string, string> { ["Content-Type"] = "application/x-www-form-urlencoded" }, body);
                 result = JsonSerializer.Deserialize<CollectionStatusE>(Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>()), ReadOnlyApiJsonOptions);
@@ -719,16 +859,16 @@ namespace Bangumi.Api.Services
             else
             {
                 result = await url
-                    .PostUrlEncodedAsync(new
-                    {
-                        status = collectionStatusEnum.GetValue(),
-                        comment,
-                        rating,
-                        privacy
-                    })
+                    .PostUrlEncodedAsync(formFields)
                     .ReceiveJson<CollectionStatusE>();
             }
-            return _bgmCache.UpdateStatus(subjectId, result);
+            var updatedStatus = _bgmCache.UpdateStatus(subjectId, result);
+            if (tags != null)
+            {
+                Interlocked.Increment(ref _userTagsCacheVersion);
+                _userTagsCache.Clear();
+            }
+            return updatedStatus;
         }
 
         /// <summary>

@@ -187,8 +187,11 @@ namespace Bangumi.ViewModels
                 return;
             }
             var subjectStatus = BangumiApi.BgmApi.Status(item.SubjectId.ToString());
+            var commonTags = BangumiApi.BgmCache.Subject(item.SubjectId.ToString())?.Tags;
             CollectionEditContentDialog collectionEditContentDialog = new CollectionEditContentDialog(
-                item.Type, subjectStatus)
+                item.Type, subjectStatus, commonTags,
+                () => BangumiApi.BgmApi.SubjectTags(item.SubjectId.ToString()),
+                () => BangumiApi.BgmApi.UserTags(item.Type))
             {
                 Title = Converters.StringOneOrTwo(item.NameCn, item.Name)
             };
@@ -203,7 +206,8 @@ namespace Bangumi.ViewModels
                         collectionEditContentDialog.CollectionStatus.Value,
                         collectionEditContentDialog.Comment,
                         collectionEditContentDialog.Rate.ToString(),
-                        collectionEditContentDialog.Privacy ? "1" : "0");
+                        collectionEditContentDialog.Privacy ? "1" : "0",
+                        string.Join(" ", collectionEditContentDialog.Tags));
                     if (collectionStatusE.Status.Id != CollectionStatusType.Do)
                     {
                         // 若修改后状态不是在看，则从进度页面删除

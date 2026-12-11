@@ -11,7 +11,7 @@
     Title="评分和吐槽"
     Loaded="ContentDialog_Loaded"
     PrimaryButtonText="确认"
-    IsPrimaryButtonEnabled="{x:Bind common:Converters.Not(IsLoading), Mode=OneWay}"
+    IsPrimaryButtonEnabled="{x:Bind CanSubmit, Mode=OneWay}"
     SecondaryButtonText="取消"
     Background="{ThemeResource SystemChromeLowColor}"
     Style="{ThemeResource ContentDialogStyle1}">
@@ -23,6 +23,7 @@
     </ContentDialog.TitleTemplate>
 
     <Grid>
+        <ScrollViewer MaxHeight="520" VerticalScrollBarVisibility="Auto">
         <StackPanel MaxWidth="300">
             <Grid Name="StatusPanel" CornerRadius="5" Background="{ThemeResource SystemChromeMediumHighColor}">
                 <Grid.ColumnDefinitions>
@@ -95,6 +96,56 @@
                     Minimum="0"
                     Maximum="10"
                     Value="{x:Bind Rate, Mode=TwoWay}"/>
+            <TextBlock Text="标签（空格或逗号分隔，最多10个）" Margin="0,8,0,0"/>
+            <TextBox Name="TagsTextBox"
+                     Text="{x:Bind TagsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     PlaceholderText="输入标签"/>
+            <TextBlock Text="常用标签" Margin="0,6,0,2"/>
+            <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{x:Bind CommonTags}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <ItemsWrapGrid Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Tag="{Binding Name}" Click="SuggestedTag_Click" Padding="7,2" Margin="0,0,4,4">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Name}"/>
+                                    <TextBlock Text="{Binding Count}" Margin="4,0,0,0" Opacity="0.65"/>
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <TextBlock Text="我的标签" Margin="0,4,0,2"/>
+            <ScrollViewer MaxHeight="75" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{x:Bind MyTags}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <ItemsWrapGrid Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Tag="{Binding Name}" Click="SuggestedTag_Click" Padding="7,2" Margin="0,0,4,4">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Name}"/>
+                                    <TextBlock Text="{Binding Count}" Margin="4,0,0,0" Opacity="0.65"/>
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <TextBlock Text="{x:Bind UserTagsStatus, Mode=OneWay}"
+                       Opacity="0.7"
+                       TextWrapping="Wrap"/>
+            <TextBlock Text="{x:Bind TagValidationMessage, Mode=OneWay}"
+                       Foreground="{ThemeResource SystemControlForegroundAccentBrush}"
+                       TextWrapping="Wrap"/>
             <TextBlock Text="吐槽：" 
                        Margin="0,5,0,0"/>
             <TextBox Name="CommentTextBox"
@@ -105,6 +156,7 @@
                       IsChecked="{x:Bind Privacy, Mode=TwoWay}"
                       Margin="0,5,0,0"/>
         </StackPanel>
+        </ScrollViewer>
         <controls:Loading x:Name="LoadingControl" 
                           IsLoading="{x:Bind IsLoading, Mode=OneWay}">
             <controls:Loading.Background>

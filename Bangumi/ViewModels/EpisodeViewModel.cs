@@ -270,8 +270,11 @@ namespace Bangumi.ViewModels
                 return;
             }
             var subjectStatus = BangumiApi.BgmApi.Status(SubjectId);
+            var commonTags = BangumiApi.BgmCache.Subject(SubjectId)?.Tags;
             CollectionEditContentDialog collectionEditContentDialog = new CollectionEditContentDialog(
-                this.SubjectType, subjectStatus)
+                this.SubjectType, subjectStatus, commonTags,
+                () => BangumiApi.BgmApi.SubjectTags(SubjectId),
+                () => BangumiApi.BgmApi.UserTags(this.SubjectType))
             {
                 Title = this.Name,
             };
@@ -317,7 +320,8 @@ namespace Bangumi.ViewModels
                        collectionEditContentDialog.CollectionStatus.Value,
                        collectionEditContentDialog.Comment,
                        collectionEditContentDialog.Rate.ToString(),
-                       collectionEditContentDialog.Privacy ? "1" : "0");
+                       collectionEditContentDialog.Privacy ? "1" : "0",
+                       string.Join(" ", collectionEditContentDialog.Tags));
                     SetCollectionStatus(collectionStatusE.Status.Id);
                     NotificationHelper.Notify($"标记 {collectionEditContentDialog.Title} {collectionStatusE.Status.Id.GetDesc(this.SubjectType)} 成功！");
                 }

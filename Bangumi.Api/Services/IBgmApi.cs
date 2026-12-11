@@ -20,12 +20,14 @@ namespace Bangumi.Api.Services
         Task<UserPrivacy> GetPrivacyAsync();
         Task<UserPrivacy> UpdateShowNsfwSubjectAsync(bool enabled);
         Task<CollectionStatusE> Status(string subjectId);
+        Task<List<SubjectTag>> SubjectTags(string subjectId);
+        Task<List<SubjectTag>> UserTags(SubjectType subjectType);
         Task<Dictionary<string, CollectionStatus>> Status(IEnumerable<string> subjectIds);
         Task<Progress> Progress(string subject_id);
         Task<List<Calendar>> Calendar();
         Task<CollectionStatusE> UpdateStatus(string subjectId, 
             CollectionStatusType collectionStatusEnum, string comment = "", 
-            string rating = "", string privacy = "0");
+            string rating = "", string privacy = "0", string tags = null);
         Task<bool> UpdateProgress(string ep, EpStatusType status);
         Task<bool> UpdateProgressBatch(int ep, string ep_id);
         Task<bool> UpdateBookProgress(string subjectId, string watched_eps, string watched_vols);
