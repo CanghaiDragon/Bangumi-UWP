@@ -29,6 +29,7 @@ namespace Bangumi.ViewModels
                 OnPropertyChanged(nameof(UserSign));
                 OnPropertyChanged(nameof(UserAvatar));
                 OnPropertyChanged(nameof(IsOwnProfile));
+                OnPropertyChanged(nameof(CollectionButtonText));
             }
         }
 
@@ -36,6 +37,7 @@ namespace Bangumi.ViewModels
         public string UserSign => User?.Sign ?? string.Empty;
         public string UserAvatar => User?.Avatar?.Medium ?? Constants.NoAvatarImgUri;
         public bool IsOwnProfile => User != null && User.Id == _currentUserId;
+        public string CollectionButtonText => IsOwnProfile ? "我的收藏" : "收藏";
 
         private string _introduction = "正在加载简介…";
         public string Introduction
@@ -85,14 +87,10 @@ namespace Bangumi.ViewModels
             try
             {
                 _currentUserId = BangumiApi.BgmOAuth.MyToken.UserId;
-                Debug.WriteLine($"[TimeMachine] PROFILE_JSON_START target={(string.IsNullOrWhiteSpace(userId) ? "self" : "friend")}");
                 User = string.IsNullOrWhiteSpace(userId)
                     ? await BangumiApi.BgmApi.User()
                     : await BangumiApi.BgmApi.User(userId);
-                Debug.WriteLine($"[TimeMachine] PROFILE_JSON_SUCCESS resolved={User != null} own={IsOwnProfile}");
-                Debug.WriteLine($"[TimeMachine] AVATAR_FIELDS small={DescribeAvatarSource(User?.Avatar?.Small)} medium={DescribeAvatarSource(User?.Avatar?.Medium)}");
 
-                Debug.WriteLine("[TimeMachine] PROFILE_HTML_START");
                 var profile = await BangumiApi.BgmApi.UserProfile(User.UserName);
                 Introduction = string.IsNullOrWhiteSpace(profile?.Introduction)
                     ? "（没有填写简介）"
@@ -107,26 +105,17 @@ namespace Bangumi.ViewModels
                 SelectedStatisticsIndex = 0;
                 OnPropertyChanged(nameof(SelectedStatistics));
                 UpdateRatingDistribution();
-                Debug.WriteLine($"[TimeMachine] PROFILE_READY introChars={Introduction.Length} statsTypes={Statistics.Count}");
             }
             catch (Exception ex)
             {
                 Introduction = "简介和统计信息暂时无法加载。";
                 IntroductionDocument = CreateIntroductionDocument(System.Net.WebUtility.HtmlEncode(Introduction));
-                Debug.WriteLine($"[TimeMachine] PROFILE_FAILED type={ex.GetType().Name}");
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[TimeMachine] PROFILE_FAILED type={ex.GetType().Name}");
             }
             finally
             {
                 IsLoading = false;
             }
-        }
-
-        private static string DescribeAvatarSource(string source)
-        {
-            if (string.IsNullOrWhiteSpace(source)) return "missing";
-            if (!Uri.TryCreate(source, UriKind.Absolute, out var uri)) return "invalid";
-            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return $"scheme={uri.Scheme}";
-            return $"scheme={uri.Scheme} host={uri.Host}";
         }
 
         public void ResetForNewUser()

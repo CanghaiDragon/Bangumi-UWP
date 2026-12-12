@@ -129,6 +129,9 @@
     <Compile Include="ContentDialogs\CollectionEditContentDialog.xaml.cs">
       <DependentUpon>CollectionEditContentDialog.xaml</DependentUpon>
     </Compile>
+    <Compile Include="ContentDialogs\LoginDialog.xaml.cs">
+      <DependentUpon>LoginDialog.xaml</DependentUpon>
+    </Compile>
     <Compile Include="ContentDialogs\SitesContentDialog.xaml.cs">
       <DependentUpon>SitesContentDialog.xaml</DependentUpon>
     </Compile>
@@ -176,16 +179,17 @@
     <Compile Include="ViewModels\SearchViewModel.cs" />
     <Compile Include="ViewModels\SettingViewModel.cs" />
     <Compile Include="ViewModels\TimeMachineViewModel.cs" />
+    <Compile Include="ViewModels\UserCollectionViewModel.cs" />
     <Compile Include="ViewModels\FriendsViewModel.cs" />
     <Compile Include="ViewModels\CalendarViewModel.cs" />
     <Compile Include="Views\CollectionPage.xaml.cs">
       <DependentUpon>CollectionPage.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Views\UserCollectionPage.xaml.cs">
+      <DependentUpon>UserCollectionPage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Views\TimeMachinePage.xaml.cs">
       <DependentUpon>TimeMachinePage.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="Views\LoginTransportProbePage.xaml.cs">
-      <DependentUpon>LoginTransportProbePage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Views\FriendsPage.xaml.cs">
       <DependentUpon>FriendsPage.xaml</DependentUpon>
@@ -230,6 +234,7 @@
     <Content Include="Assets\resource\err_401.png" />
     <Content Include="Assets\resource\err_404.png" />
     <Content Include="Assets\resource\welcome.png" />
+    <Content Include="Assets\Fonts\BgmV3_1.ttf" />
     <Content Include="Assets\SmallTile.scale-100.png" />
     <Content Include="Assets\SmallTile.scale-125.png" />
     <Content Include="Assets\SmallTile.scale-150.png" />
@@ -283,6 +288,10 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="ContentDialogs\LoginDialog.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="ContentDialogs\SitesContentDialog.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -327,11 +336,11 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
-    <Page Include="Views\TimeMachinePage.xaml">
+    <Page Include="Views\UserCollectionPage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
-    <Page Include="Views\LoginTransportProbePage.xaml">
+    <Page Include="Views\TimeMachinePage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

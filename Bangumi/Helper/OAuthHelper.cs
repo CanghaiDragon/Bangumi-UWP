@@ -42,8 +42,7 @@ namespace Bangumi.Helper
             }
             catch (Exception e)
             {
-                Bangumi.Api.Common.DebugOutput.WriteLine("换取Token失败。");
-                Bangumi.Api.Common.DebugOutput.WriteLine(e.StackTrace);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[OAuth.Login] TOKEN_EXCHANGE_FAILED type={e.GetType().Name}");
                 throw;
             }
         }

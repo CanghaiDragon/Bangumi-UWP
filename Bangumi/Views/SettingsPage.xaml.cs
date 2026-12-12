@@ -30,7 +30,7 @@ namespace Bangumi.Views
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            (((Frame.Parent as NavigationView)?.Parent as Grid).Parent as MainPage)?.SelectPlaceholderItem("设置");
+            MainPage.RootPage?.SelectPlaceholderItem("设置");
         }
 
     }

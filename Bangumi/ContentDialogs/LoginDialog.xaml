@@ -1,0 +1,31 @@
+<ContentDialog
+    x:Class="Bangumi.ContentDialogs.LoginDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Bangumi 账号登录"
+    CloseButtonText="取消"
+    DefaultButton="None"
+    Closed="ContentDialog_Closed">
+    <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto">
+        <StackPanel Width="460" Spacing="12">
+            <TextBlock Text="使用当前网络路径登录，并同时授权 API。密码仅用于本次登录，不会保存。"
+                       TextWrapping="Wrap" />
+            <TextBlock x:Name="ModeText" />
+            <TextBox x:Name="AccountTextBox" Header="账号或邮箱" MaxLength="256" />
+            <PasswordBox x:Name="PasswordInput" Header="密码" MaxLength="512" />
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button x:Name="LoadCaptchaButton" Content="获取验证码" Click="LoadCaptchaButton_Click" />
+                <Button x:Name="RefreshCaptchaButton" Content="刷新" Click="RefreshCaptchaButton_Click" IsEnabled="False" />
+                <Image x:Name="CaptchaImageControl" Width="150" Height="50" Stretch="Uniform" />
+            </StackPanel>
+            <TextBox x:Name="CaptchaTextBox" Header="验证码" MaxLength="32" />
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button x:Name="ClearSessionButton" Content="清除网站会话" Click="ClearSessionButton_Click" />
+                <Button x:Name="SubmitLoginButton" Content="登录并授权" Click="SubmitLoginButton_Click" IsEnabled="False" />
+            </StackPanel>
+            <ProgressRing x:Name="Progress" Width="24" Height="24" IsActive="False" HorizontalAlignment="Center" />
+            <TextBlock x:Name="StatusText" Text="就绪" TextWrapping="NoWrap"
+                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

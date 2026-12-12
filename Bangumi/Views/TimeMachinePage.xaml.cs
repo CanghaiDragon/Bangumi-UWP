@@ -38,7 +38,7 @@ namespace Bangumi.Views
         {
             if (!BangumiApi.BgmOAuth.IsLogin)
             {
-                MainPage.RootPage.NavigateToPage(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
+                await MainPage.RootPage.ShowLoginDialogAsync();
                 return;
             }
             if (_initialized) return;
@@ -71,7 +71,8 @@ namespace Bangumi.Views
 
         private void CollectionsButton_Click(object sender, RoutedEventArgs e)
         {
-            Frame.Navigate(typeof(CollectionPage), null, new DrillInNavigationTransitionInfo());
+            if (ViewModel.User != null)
+                Frame.Navigate(typeof(UserCollectionPage), ViewModel.User, new DrillInNavigationTransitionInfo());
         }
 
         private void FriendsButton_Click(object sender, RoutedEventArgs e)

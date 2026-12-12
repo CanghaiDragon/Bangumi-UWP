@@ -90,8 +90,7 @@
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" Margin="0,8,0,0">
-                <Button Content="我的收藏" Click="CollectionsButton_Click"
-                        Visibility="{x:Bind common:Converters.VisibleIf(ViewModel.IsOwnProfile), Mode=OneWay}"/>
+                <Button Content="{x:Bind ViewModel.CollectionButtonText, Mode=OneWay}" Click="CollectionsButton_Click"/>
                 <Button Content="好友" Click="FriendsButton_Click"
                         Visibility="{x:Bind common:Converters.VisibleIf(ViewModel.IsOwnProfile), Mode=OneWay}"/>
             </StackPanel>

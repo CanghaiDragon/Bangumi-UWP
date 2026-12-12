@@ -7,6 +7,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:data="using:Bangumi.ViewModels"
+    xmlns:apimodels="using:Bangumi.Api.Models"
     xmlns:common="using:Bangumi.Common"
     xmlns:controls="using:Microsoft.Toolkit.Uwp.UI.Controls"
     xmlns:appcontrols="using:Bangumi.Controls"
@@ -17,6 +18,7 @@
 
     <Page.Resources>
         <ResourceDictionary>
+            <FontFamily x:Key="BangumiEmojiFont">ms-appx:///Assets/Fonts/BgmV3_1.ttf#Bgm</FontFamily>
             <!-- 右键放送站点菜单 -->
             <MenuFlyout x:Name="SitesMenuFlyout"/>
 
@@ -408,12 +410,15 @@
     </Page.Resources>
 
     <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="2*" MinHeight="220"/>
+            <RowDefinition Height="3*" MinHeight="260"/>
+        </Grid.RowDefinitions>
+
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup>
                 <VisualState x:Name="Narrow">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="0"/>
-                    </VisualState.StateTriggers>
+                    <VisualState.StateTriggers><AdaptiveTrigger MinWindowWidth="0"/></VisualState.StateTriggers>
                     <VisualState.Setters>
                         <Setter Target="MyGridView.DesiredWidth" Value="300"/>
                         <Setter Target="EmptyImage.Width" Value="200"/>
@@ -421,9 +426,7 @@
                     </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="Wide">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="420" />
-                    </VisualState.StateTriggers>
+                    <VisualState.StateTriggers><AdaptiveTrigger MinWindowWidth="420"/></VisualState.StateTriggers>
                     <VisualState.Setters>
                         <Setter Target="MyGridView.DesiredWidth" Value="360"/>
                         <Setter Target="EmptyImage.Width" Value="300"/>
@@ -433,30 +436,138 @@
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
 
-        <controls:AdaptiveGridView x:Name="MyGridView" 
-                                   Padding="12,0,12,8"
-                                   DesiredWidth="360"
-                                   ItemsSource="{x:Bind ViewModel.WatchingCollection}" 
-                                   ShowsScrollingPlaceholders="False"
-                                   IsItemClickEnabled="True" 
-                                   ItemClick="GridView_ItemClick"
-                                   RightTapped="GridView_RightTapped"
-                                   SelectionMode="None"
-                                   ItemTemplateSelector="{StaticResource ProgressDataTemplateSelector}">
-            <GridView.ItemContainerTransitions>
-                <TransitionCollection>
-                    <RepositionThemeTransition IsStaggeringEnabled="False" />
-                    <EntranceThemeTransition IsStaggeringEnabled="True"/>
-                </TransitionCollection>
-            </GridView.ItemContainerTransitions>
-        </controls:AdaptiveGridView>
+        <Grid Grid.Row="0" x:Name="ProgressManagementPanel">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <TextBlock Grid.Row="0" Text="管理进度" FontSize="22" Margin="16,10,8,4"/>
+            <Grid Grid.Row="1">
+                <controls:AdaptiveGridView x:Name="MyGridView"
+                                           Padding="12,0,12,8"
+                                           DesiredWidth="360"
+                                           ItemsSource="{x:Bind ViewModel.WatchingCollection}"
+                                           ShowsScrollingPlaceholders="False"
+                                           IsItemClickEnabled="True"
+                                           ItemClick="GridView_ItemClick"
+                                           RightTapped="GridView_RightTapped"
+                                           SelectionMode="None"
+                                           ItemTemplateSelector="{StaticResource ProgressDataTemplateSelector}">
+                    <GridView.ItemContainerTransitions>
+                        <TransitionCollection>
+                            <RepositionThemeTransition IsStaggeringEnabled="False"/>
+                            <EntranceThemeTransition IsStaggeringEnabled="True"/>
+                        </TransitionCollection>
+                    </GridView.ItemContainerTransitions>
+                </controls:AdaptiveGridView>
+                <Image x:Name="EmptyImage" Width="200" Height="326"
+                       Visibility="{x:Bind common:Converters.CollapsedIfNotZero(ViewModel.WatchingCollection.Count), Mode=OneWay}"
+                       Source="{x:Bind common:Constants.EmptyImgUri}"
+                       Stretch="Uniform"/>
+            </Grid>
+        </Grid>
 
-        <Image Name="EmptyImage"
-               Width="200"
-               Height="326"
-               Visibility="{x:Bind common:Converters.CollapsedIfNotZero(ViewModel.WatchingCollection.Count),Mode=OneWay}"
-               Source="{x:Bind common:Constants.EmptyImgUri}"
-               Stretch="Uniform"/>
+        <StackPanel x:Name="ProgressLoginPanel" Grid.Row="0" Margin="20,12"
+                    VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
+            <TextBlock Text="登录后即可管理自己的观看进度" FontSize="18" HorizontalTextAlignment="Center"/>
+            <Button Content="登录" Click="LoginButton_Click" HorizontalAlignment="Center"/>
+        </StackPanel>
 
+        <Grid Grid.Row="1" Margin="12,4,12,8">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Grid Grid.Row="0" Margin="4,4,4,8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="TimelineScopeTextBlock" Text="全站时间胶囊" FontSize="22" VerticalAlignment="Center"/>
+                <ComboBox x:Name="TimelineScopeComboBox" Grid.Column="1" Margin="8,0"
+                          VerticalAlignment="Center" SelectedIndex="0"
+                          SelectionChanged="TimelineScopeComboBox_SelectionChanged">
+                    <ComboBoxItem Content="全站" Tag="All"/>
+                    <ComboBoxItem Content="好友" Tag="Friends"/>
+                    <ComboBoxItem Content="自己" Tag="Self"/>
+                </ComboBox>
+                <Button x:Name="RefreshTimelineButton" Grid.Column="2" Content="刷新"
+                        Click="RefreshTimelineButton_Click"/>
+            </Grid>
+            <Grid Grid.Row="1">
+                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <ListView Grid.Row="0" ItemsSource="{x:Bind TimelineEntries}" SelectionMode="None"
+                          IsItemClickEnabled="False" Background="Transparent">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="apimodels:PublicTimelineEntry">
+                            <StackPanel>
+                                <TextBlock Text="{x:Bind Date}" FontSize="18" Margin="8,12,8,4"
+                                           Visibility="{x:Bind common:Converters.VisibleIf(ShowDateHeader)}"/>
+                                <Grid Margin="10,8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="52"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <appcontrols:BangumiImageEx Grid.Column="0" Width="44" Height="44"
+                                        Source="{x:Bind AvatarUrl}" ForceSelectedTransport="True"
+                                        DiagnosticTag="Timeline.Avatar" CornerRadius="22" Stretch="UniformToFill"/>
+                                    <StackPanel Grid.Column="1" Spacing="3">
+                                        <TextBlock TextWrapping="Wrap">
+                                            <Run Text="{x:Bind UserName}" FontWeight="SemiBold"/>
+                                            <Run Text=" "/>
+                                            <Run Text="{x:Bind ActivityText}"/>
+                                            <Run Text=" "/>
+                                            <Run Text="{x:Bind ItemsText}"/>
+                                            <Run Text=" "/>
+                                            <Run Text="{x:Bind SupplementalText}"/>
+                                        </TextBlock>
+                                    <Button Background="Transparent" BorderThickness="0" Padding="0"
+                                            HorizontalContentAlignment="Stretch" Click="TimelineSubjectButton_Click"
+                                            Visibility="{x:Bind common:Converters.CollapsedIfNullOrEmpty(SubjectId)}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <appcontrols:BangumiImageEx Width="46" Height="62" Margin="0,2,8,2"
+                                                Source="{x:Bind CoverUrl}" ForceSelectedTransport="True"
+                                                DiagnosticTag="Timeline.Cover" Stretch="UniformToFill"/>
+                                            <TextBlock Grid.Column="1" Text="{x:Bind SubjectText}" VerticalAlignment="Center"
+                                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2"/>
+                                        </Grid>
+                                    </Button>
+                                    <TextBlock Text="{x:Bind Comment}" TextWrapping="Wrap" MaxLines="3"
+                                               Visibility="{x:Bind common:Converters.CollapsedIfNullOrEmpty(Comment)}"/>
+                                    <TextBlock Text="{x:Bind ReplyContent}" TextWrapping="Wrap" MaxLines="3"
+                                               Visibility="{x:Bind common:Converters.CollapsedIfNullOrEmpty(ReplyContent)}"/>
+                                    <Button Content="{x:Bind ReplyButtonText, Mode=OneWay}" FontSize="12"
+                                            Padding="0" Background="Transparent" BorderThickness="0"
+                                            Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
+                                            HorizontalAlignment="Left" Click="TimelineViewRepliesButton_Click"
+                                            Visibility="{x:Bind common:Converters.VisibleIf(CanReply)}"/>
+                                    <ItemsControl ItemsSource="{x:Bind Reactions}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="apimodels:PublicTimelineReaction">
+                                                <Border Background="{ThemeResource SystemControlBackgroundAltHighBrush}"
+                                                        CornerRadius="12" Padding="7,3" Margin="0,2,5,2">
+                                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                                        <TextBlock Text="{x:Bind EmojiGlyph}" FontFamily="{StaticResource BangumiEmojiFont}"
+                                                                   FontSize="18" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{x:Bind Total}" FontSize="12" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button Content="表情" Click="TimelineLikeButton_Click"
+                                                Visibility="{x:Bind common:Converters.VisibleIf(CanLike)}"/>
+                                        <Button Content="评论" Click="TimelineReplyButton_Click"
+                                                Visibility="{x:Bind common:Converters.VisibleIf(CanReply)}"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{x:Bind TimeText}" FontSize="12"
+                                               Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <Button x:Name="TimelineLoadMoreButton" Grid.Row="1" Content="加载更多"
+                        HorizontalAlignment="Center" Margin="0,6,0,2" Visibility="Collapsed"
+                        Click="TimelineLoadMoreButton_Click"/>
+                <TextBlock x:Name="TimelineStatusText" Grid.RowSpan="2" Text="正在加载时间胶囊…"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"/>
+            </Grid>
+        </Grid>
     </Grid>
 </Page>

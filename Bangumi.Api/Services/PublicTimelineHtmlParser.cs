@@ -1,0 +1,637 @@
+﻿using Bangumi.Api.Models;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Bangumi.Api.Services
+{
+    internal static class PublicTimelineHtmlParser
+    {
+        private static readonly Regex TimelineRowStart = new Regex(
+            @"<li\b(?=[^>]*\bid\s*=\s*['""]tml_)[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex HtmlToken = new Regex(@"<!--[\s\S]*?-->|<[^>]+>|[^<]+", RegexOptions.Compiled);
+        private static readonly Regex TagName = new Regex(@"^</?\s*(?<name>[a-z0-9]+)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly HashSet<string> VoidTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"
+        };
+
+        private sealed class DirectParts
+        {
+            public List<string> Text { get; } = new List<string>();
+            public List<string> Anchors { get; } = new List<string>();
+        }
+
+        private sealed class TimelineLikesParseResult
+        {
+            public Dictionary<string, List<PublicTimelineReaction>> ByLookupId { get; } =
+                new Dictionary<string, List<PublicTimelineReaction>>(StringComparer.Ordinal);
+            public bool MarkerFound { get; set; }
+            public bool PayloadFound { get; set; }
+            public int PayloadChars { get; set; }
+            public bool JsonParsed { get; set; }
+            public string ParseFailure { get; set; } = string.Empty;
+            public int CandidateRecords { get; set; }
+            public int SupportedValues { get; set; }
+            public int RecordsWithMainId { get; set; }
+            public int AcceptedReactions { get; set; }
+        }
+
+        public static List<PublicTimelineEntry> Parse(string html, int page, out string reactionDiagnostics)
+        {
+            html = html ?? string.Empty;
+            var likesParse = ParseTimelineLikes(html);
+            var timeline = ExtractElementById(html, "div", "timeline");
+            if (string.IsNullOrEmpty(timeline))
+            {
+                reactionDiagnostics = BuildReactionDiagnostics(likesParse, 0, 0);
+                return new List<PublicTimelineEntry>();
+            }
+
+            var entries = new List<PublicTimelineEntry>();
+            var rowsWithLikeGrid = 0;
+            var rowsMatchedToReactions = 0;
+            var dateHeaders = Regex.Matches(timeline, @"<h4\b[^>]*>[\s\S]*?</h4\s*>", RegexOptions.IgnoreCase);
+            var searchFrom = 0;
+            var previousDate = string.Empty;
+            foreach (Match match in TimelineRowStart.Matches(timeline))
+            {
+                if (match.Index < searchFrom) continue;
+                var row = ExtractElementAt(timeline, match.Index, "li");
+                if (string.IsNullOrEmpty(row)) continue;
+                searchFrom = match.Index + row.Length;
+
+                var rowId = GetAttribute(match.Value, "id");
+                if (string.IsNullOrWhiteSpace(rowId)) continue;
+                rowId = Regex.Replace(rowId, "^tml_", string.Empty, RegexOptions.IgnoreCase);
+
+                var info = ExtractElementByClass(row, "info") ??
+                           ExtractElementByClass(row, "info_full") ?? string.Empty;
+                var parts = GetDirectParts(GetInnerMarkup(info));
+                var userLinks = parts.Anchors.Where(anchor =>
+                    HasClass(anchor, "l") && !HasClass(anchor, "rr")).ToList();
+                var userLinkIndex = userLinks.FindIndex(anchor => (GetAttribute(anchor, "href") ?? string.Empty).Contains("/group/"));
+                var userLink = userLinkIndex == 0 && userLinks.Count > 1 ? userLinks[1] : userLinks.FirstOrDefault();
+                var userName = StripMarkup(GetInnerMarkup(userLink));
+                var userUrl = GetAttribute(userLink, "href");
+                var action = parts.Text.Count > 0 ? parts.Text[0] : string.Empty;
+                var supplemental = parts.Text.Count > 1 ? parts.Text[1] : string.Empty;
+                if (supplemental == "、")
+                    supplemental = parts.Text.LastOrDefault(text => text != "、") ?? string.Empty;
+
+                var itemNames = new List<string>();
+                foreach (var anchor in parts.Anchors)
+                {
+                    var href = GetAttribute(anchor, "href");
+                    var text = StripMarkup(GetInnerMarkup(anchor));
+                    if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(href)) continue;
+                    if (string.Equals(href, userUrl, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (HasClass(anchor, "l") && userLinks.Count > 0 && userLinks.IndexOf(anchor) == 0) continue;
+                    itemNames.Add(text);
+                }
+
+                var card = ExtractElementByClass(info, "card") ?? string.Empty;
+                var cardTitle = ExtractElementByClass(card, "title") ?? card;
+                var cardTitleLink = Regex.Match(cardTitle,
+                    @"<a\b[^>]*>[\s\S]*?</a\s*>", RegexOptions.IgnoreCase);
+                var hasEpisodeReference = itemNames.Any(name => name.IndexOf("ep.", StringComparison.OrdinalIgnoreCase) >= 0);
+                var subjectText = hasEpisodeReference
+                    ? StripMarkup(GetInnerMarkup(cardTitleLink.Success ? cardTitleLink.Value : string.Empty))
+                    : string.Empty;
+                var subjectUrl = hasEpisodeReference && cardTitleLink.Success ? GetAttribute(cardTitleLink.Value, "href") : string.Empty;
+                if (string.IsNullOrWhiteSpace(subjectUrl))
+                {
+                    var subjectAnchor = parts.Anchors.FirstOrDefault(anchor =>
+                        Regex.IsMatch(GetAttribute(anchor, "href") ?? string.Empty, @"/subject/\d+", RegexOptions.IgnoreCase));
+                    if (!string.IsNullOrEmpty(subjectAnchor))
+                    {
+                        subjectText = StripMarkup(GetInnerMarkup(subjectAnchor));
+                        subjectUrl = GetAttribute(subjectAnchor, "href");
+                    }
+                }
+                var subjectIdMatch = Regex.Match(subjectUrl ?? string.Empty, @"/subject/(?<id>\d+)", RegexOptions.IgnoreCase);
+                var likeGrid = ExtractElementByClass(row, "likes_grid") ?? string.Empty;
+                if (!string.IsNullOrEmpty(likeGrid)) rowsWithLikeGrid++;
+                var likeRelatedId = Regex.Replace(GetAttribute(Regex.Match(likeGrid, @"<[^>]+>").Value, "id") ?? string.Empty,
+                    "^likes_grid_", string.Empty, RegexOptions.IgnoreCase);
+                List<PublicTimelineReaction> rowReactions;
+                if (!string.IsNullOrWhiteSpace(likeRelatedId) &&
+                    likesParse.ByLookupId.TryGetValue(likeRelatedId, out var relatedReactions))
+                {
+                    rowReactions = relatedReactions;
+                }
+                else if (!likesParse.ByLookupId.TryGetValue(rowId, out rowReactions))
+                {
+                    rowReactions = new List<PublicTimelineReaction>();
+                }
+                if (rowReactions.Count > 0) rowsMatchedToReactions++;
+                var coverUrl = GetFirstImageUrl(card);
+                if (string.IsNullOrEmpty(coverUrl))
+                    coverUrl = GetFirstImageUrl(ExtractElementByClass(row, "imgs") ?? string.Empty);
+                if (string.IsNullOrEmpty(coverUrl))
+                    coverUrl = GetFirstImageWithClass(row, "rr");
+                if (string.IsNullOrEmpty(coverUrl))
+                    coverUrl = GetFirstImageUrl(ExtractElementByClass(row, "rr") ?? string.Empty);
+
+                var avatarElement = Regex.Match(row,
+                    @"<[^>]*\bclass\s*=\s*['""][^'""]*\bavatarNeue\b[^'""]*['""][^>]*>", RegexOptions.IgnoreCase);
+                var avatarStyle = GetAttribute(avatarElement.Value, "style");
+                var avatarUrlMatch = Regex.Match(avatarStyle, @"url\(['""]?(?<url>[^)'""]+)", RegexOptions.IgnoreCase);
+                var avatarUrl = avatarUrlMatch.Success ? avatarUrlMatch.Groups["url"].Value : string.Empty;
+                if (string.IsNullOrEmpty(avatarUrl))
+                {
+                    var avatarLink = ExtractElementByClass(row, "avatar") ?? string.Empty;
+                    avatarUrl = GetFirstImageUrl(avatarLink);
+                    if (string.IsNullOrEmpty(avatarUrl))
+                    {
+                        var avatarImage = Regex.Match(row, @"<img\b[^>]*\bclass\s*=\s*['""][^'""]*\bavatar\b[^'""]*['""][^>]*>", RegexOptions.IgnoreCase);
+                        avatarUrl = GetAttribute(avatarImage.Value, "src");
+                    }
+                }
+
+                var header = dateHeaders.Cast<Match>().LastOrDefault(item => item.Index < match.Index);
+                var date = StripMarkup(header?.Value ?? string.Empty);
+                var time = StripMarkup(ExtractElementByClass(row, "titleTip") ?? string.Empty);
+                var dateMeta = StripMarkup(ExtractElementByClass(row, "date") ?? string.Empty).ToLowerInvariant();
+                if (dateMeta.Contains("mobile")) time += " · mobile";
+                if (dateMeta.Contains("api")) time += " · api";
+                time = time.Replace("小时", "时").Replace("分钟", "分");
+                var comment = StripMarkup(ExtractElementByClass(row, "comment") ?? string.Empty);
+                var replyContent = StripMarkup(ExtractElementByClass(row, "status") ?? string.Empty);
+                if (string.Equals(comment, replyContent, StringComparison.Ordinal)) replyContent = string.Empty;
+                var replyAnchor = ExtractElementByClass(row, "tml_comment") ?? string.Empty;
+                var replyCount = StripMarkup(replyAnchor);
+                var replyUrl = NormalizeSiteUrl(GetAttribute(replyAnchor, "href"));
+                var canReply = IsBangumiPageUrl(replyUrl) && long.TryParse(rowId, out var timelineNumericId) && timelineNumericId > 0;
+                var canLike = long.TryParse(rowId, out timelineNumericId) && timelineNumericId > 0 &&
+                    long.TryParse(likeRelatedId, out var relatedNumericId) && relatedNumericId > 0;
+
+                entries.Add(new PublicTimelineEntry
+                {
+                    Id = $"{page}|{rowId}",
+                    TimelineId = rowId,
+                    LikeMainId = rowReactions.Count > 0 && !string.IsNullOrWhiteSpace(rowReactions[0].MainId)
+                        ? rowReactions[0].MainId
+                        : rowId,
+                    LikeRelatedId = likeRelatedId,
+                    Date = date,
+                    ShowDateHeader = !string.IsNullOrEmpty(date) && !string.Equals(previousDate, date, StringComparison.Ordinal),
+                    UserName = userName,
+                    UserUrl = NormalizeSiteUrl(userUrl),
+                    AvatarUrl = NormalizeImageUrl(avatarUrl),
+                    ActivityText = action,
+                    ItemsText = string.Join("、", itemNames.Distinct()),
+                    SupplementalText = supplemental,
+                    SubjectText = subjectText,
+                    SubjectUrl = NormalizeSiteUrl(subjectUrl),
+                    SubjectId = subjectIdMatch.Success ? subjectIdMatch.Groups["id"].Value : string.Empty,
+                    Comment = comment,
+                    ReplyContent = replyContent,
+                    ReplyCount = replyCount,
+                    ReplyButtonText = "查看回复 " + replyCount,
+                    ReplyUrl = replyUrl,
+                    CanReply = canReply,
+                    CanLike = canLike,
+                    Reactions = rowReactions,
+                    TimeText = time,
+                    CoverUrl = NormalizeImageUrl(coverUrl)
+                });
+                if (!string.IsNullOrEmpty(date)) previousDate = date;
+            }
+
+            reactionDiagnostics = BuildReactionDiagnostics(likesParse, rowsWithLikeGrid, rowsMatchedToReactions);
+            return entries;
+        }
+
+        public static List<PublicTimelineReply> ParseTimelineReplies(string html)
+        {
+            var result = new List<PublicTimelineReply>();
+            foreach (Match match in Regex.Matches(html ?? string.Empty, @"<li\b[^>]*\bclass\s*=\s*['""][^'""]*\breply_item\b[^'""]*['""][^>]*>", RegexOptions.IgnoreCase))
+            {
+                var row = ExtractElementAt(html, match.Index, "li");
+                if (string.IsNullOrWhiteSpace(row)) continue;
+
+                var replyAnchor = ExtractElementByClass(row, "cmt_reply") ?? string.Empty;
+                var replyAnchorEnd = row.IndexOf(replyAnchor, StringComparison.Ordinal);
+                var nameSearch = replyAnchorEnd >= 0 ? row.Substring(replyAnchorEnd + replyAnchor.Length) : row;
+                var nameAnchor = Regex.Match(nameSearch,
+                    @"<a\b[^>]*class\s*=\s*['""][^'""]*\bl\b[^'""]*['""][^>]*>[\s\S]*?</a\s*>", RegexOptions.IgnoreCase);
+                var userName = StripMarkup(GetInnerMarkup(nameAnchor.Value));
+                var userUrl = GetAttribute(nameAnchor.Value, "href");
+                var userId = GetBangumiUserIdFromUrl(userUrl);
+
+                var inner = GetInnerMarkup(row);
+                var contentStart = Regex.Match(inner, @"-</span\s*>", RegexOptions.IgnoreCase);
+                var contentMarkup = contentStart.Success
+                    ? inner.Substring(contentStart.Index + contentStart.Length)
+                    : inner;
+                contentMarkup = Regex.Replace(contentMarkup,
+                    @"<a\b[^>]*class\s*=\s*['""][^'""]*\bcmt_reply\b[^'""]*['""][^>]*>[\s\S]*?</a\s*>", " ", RegexOptions.IgnoreCase);
+                contentMarkup = Regex.Replace(contentMarkup,
+                    @"<a\b[^>]*class\s*=\s*['""][^'""]*\bl\b[^'""]*['""][^>]*>[\s\S]*?</a\s*>", " ", RegexOptions.IgnoreCase);
+                var content = StripMarkup(contentMarkup);
+                if (string.IsNullOrWhiteSpace(content)) continue;
+                result.Add(new PublicTimelineReply
+                {
+                    UserId = userId,
+                    UserName = userName,
+                    Content = content
+                });
+            }
+            return result;
+        }
+
+        private static string GetBangumiUserIdFromUrl(string url)
+        {
+            var normalized = NormalizeSiteUrl(url);
+            if (!Uri.TryCreate(normalized, UriKind.Absolute, out var uri) ||
+                !string.Equals(uri.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase))
+                return string.Empty;
+            var match = Regex.Match(uri.AbsolutePath, @"^/user/(?<id>[^/]+)", RegexOptions.IgnoreCase);
+            return match.Success ? Uri.UnescapeDataString(match.Groups["id"].Value) : string.Empty;
+        }
+
+        private static bool IsBangumiPageUrl(string url)
+        {
+            return Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+                string.Equals(uri.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string BuildReactionDiagnostics(
+            TimelineLikesParseResult result, int rowsWithLikeGrid, int rowsMatchedToReactions)
+        {
+            var parseState = !result.MarkerFound ? "no_marker" :
+                !result.PayloadFound ? "no_payload" :
+                result.JsonParsed ? "ok" : "failed";
+            return "marker=" + (result.MarkerFound ? 1 : 0) +
+                " payload=" + (result.PayloadFound ? 1 : 0) +
+                " payloadChars=" + result.PayloadChars +
+                " json=" + parseState +
+                (string.IsNullOrEmpty(result.ParseFailure) ? string.Empty : " parseError=" + result.ParseFailure) +
+                " candidateRecords=" + result.CandidateRecords +
+                " supportedValues=" + result.SupportedValues +
+                " recordsWithMainId=" + result.RecordsWithMainId +
+                " acceptedReactions=" + result.AcceptedReactions +
+                " lookupIdGroups=" + result.ByLookupId.Count +
+                " rowsWithLikeGrid=" + rowsWithLikeGrid +
+                " rowsMatched=" + rowsMatchedToReactions;
+        }
+
+        public static string GetReplySourceSummary(string html)
+        {
+            html = html ?? string.Empty;
+            return "sourceComments=" + CountClassElements(html, "comment") +
+                " sourceReplyBodies=" + CountClassElements(html, "status") +
+                " sourceReplyItems=" + CountClassElements(html, "reply_item") +
+                " sourceReplyLinks=" + CountClassElements(html, "tml_comment");
+        }
+
+        private static int CountClassElements(string html, string className)
+        {
+            var count = 0;
+            foreach (Match match in Regex.Matches(html ?? string.Empty, @"<[a-z0-9]+\b[^>]*>", RegexOptions.IgnoreCase))
+                if (HasClass(match.Value, className)) count++;
+            return count;
+        }
+
+        private static TimelineLikesParseResult ParseTimelineLikes(string html)
+        {
+            var result = new TimelineLikesParseResult();
+            var marker = Regex.Match(html ?? string.Empty, @"data_likes_list\s*=\s*", RegexOptions.IgnoreCase);
+            result.MarkerFound = marker.Success;
+            if (!marker.Success) return result;
+            var start = html.IndexOf('{', marker.Index + marker.Length);
+            if (start < 0) return result;
+
+            var depth = 0;
+            var inString = false;
+            var escaped = false;
+            var end = -1;
+            for (var index = start; index < html.Length; index++)
+            {
+                var current = html[index];
+                if (inString)
+                {
+                    if (escaped) escaped = false;
+                    else if (current == '\\') escaped = true;
+                    else if (current == '"') inString = false;
+                    continue;
+                }
+                if (current == '"') inString = true;
+                else if (current == '{') depth++;
+                else if (current == '}' && --depth == 0)
+                {
+                    end = index;
+                    break;
+                }
+            }
+            if (end < start) return result;
+
+            var raw = html.Substring(start, end - start + 1).Replace("'", "\"");
+            result.PayloadFound = true;
+            result.PayloadChars = raw.Length;
+            raw = Regex.Replace(raw, "([{,]\\s*)([A-Za-z0-9_]+)(\\s*:)", "$1\"$2\"$3");
+            raw = Regex.Replace(raw, ",\\s*([}\\]])", "$1");
+            try
+            {
+                using (var document = JsonDocument.Parse(raw))
+                {
+                    if (document.RootElement.ValueKind != JsonValueKind.Object &&
+                        document.RootElement.ValueKind != JsonValueKind.Array)
+                    {
+                        result.ParseFailure = "unexpected_root";
+                        return result;
+                    }
+                    result.JsonParsed = true;
+                    CollectTimelineReactions(document.RootElement, string.Empty, result);
+                }
+            }
+            catch (JsonException exception)
+            {
+                result.ParseFailure = "JsonException" +
+                    (exception.BytePositionInLine.HasValue ? "@" + exception.BytePositionInLine.Value : string.Empty);
+            }
+            return result;
+        }
+
+        private static void CollectTimelineReactions(
+            JsonElement element, string fallbackLookupId, TimelineLikesParseResult result)
+        {
+            if (element.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var child in element.EnumerateArray())
+                    CollectTimelineReactions(child, fallbackLookupId, result);
+                return;
+            }
+            if (element.ValueKind != JsonValueKind.Object) return;
+
+            if (element.TryGetProperty("value", out var valueNode))
+            {
+                result.CandidateRecords++;
+                var value = GetJsonString(element, "value", valueNode.ToString());
+                var emojiIndex = EmojiIndexForValue(value);
+                if (emojiIndex != 0) result.SupportedValues++;
+                var mainId = GetJsonString(element, "main_id", string.Empty);
+                if (!string.IsNullOrWhiteSpace(mainId)) result.RecordsWithMainId++;
+                if (emojiIndex != 0 && (!string.IsNullOrWhiteSpace(mainId) || !string.IsNullOrWhiteSpace(fallbackLookupId)))
+                {
+                    var selected = GetJsonString(element, "selected", "false");
+                    var reactionLookupId = !string.IsNullOrWhiteSpace(fallbackLookupId) ? fallbackLookupId : mainId;
+                    if (!result.ByLookupId.TryGetValue(reactionLookupId, out var reactions))
+                    {
+                        reactions = new List<PublicTimelineReaction>();
+                        result.ByLookupId[reactionLookupId] = reactions;
+                    }
+                    result.AcceptedReactions++;
+                    reactions.Add(new PublicTimelineReaction
+                    {
+                        MainId = mainId,
+                        Value = value,
+                        Total = int.TryParse(GetJsonString(element, "total", "0"), out var total) ? total : 0,
+                        IsSelected = string.Equals(selected, "true", StringComparison.OrdinalIgnoreCase) || selected == "1",
+                        EmojiIndex = emojiIndex,
+                        EmojiGlyph = EmojiGlyphForIndex(emojiIndex)
+                    });
+                }
+                return;
+            }
+
+            foreach (var property in element.EnumerateObject())
+            {
+                var nextLookupId = fallbackLookupId;
+                if (string.IsNullOrWhiteSpace(nextLookupId) && long.TryParse(property.Name, out _))
+                    nextLookupId = property.Name;
+                CollectTimelineReactions(property.Value, nextLookupId, result);
+            }
+        }
+
+        private static string GetJsonString(JsonElement element, string propertyName, string fallback)
+        {
+            if (!element.TryGetProperty(propertyName, out var value)) return fallback;
+            if (value.ValueKind == JsonValueKind.String) return value.GetString() ?? fallback;
+            if (value.ValueKind == JsonValueKind.Number) return value.ToString();
+            if (value.ValueKind == JsonValueKind.True) return "true";
+            if (value.ValueKind == JsonValueKind.False) return "false";
+            return fallback;
+        }
+
+        private static int EmojiIndexForValue(string value)
+        {
+            switch (value)
+            {
+                case "0": return 67;
+                case "104": return 88;
+                case "54": return 38;
+                case "140": return 124;
+                case "122": return 106;
+                case "90": return 74;
+                case "88": return 72;
+                case "80": return 64;
+                default: return 0;
+            }
+        }
+
+        private static string EmojiGlyphForIndex(int index)
+        {
+            switch (index)
+            {
+                case 67: return "\uE043";
+                case 88: return "\uE058";
+                case 38: return "\uE026";
+                case 124: return "\uE07C";
+                case 106: return "\uE06A";
+                case 74: return "\uE04A";
+                case 72: return "\uE048";
+                case 64: return "\uE040";
+                default: return string.Empty;
+            }
+        }
+
+        public static string ParseFormHash(string html)
+        {
+            foreach (Match input in Regex.Matches(html ?? string.Empty, @"<input\b[^>]*>", RegexOptions.IgnoreCase))
+            {
+                if (!Regex.IsMatch(input.Value, @"\bname\s*=\s*['""]formhash['""]", RegexOptions.IgnoreCase)) continue;
+                var value = Regex.Match(input.Value, @"\bvalue\s*=\s*(['""])(.*?)\1", RegexOptions.IgnoreCase);
+                if (value.Success) return WebUtility.HtmlDecode(value.Groups[2].Value);
+            }
+            return string.Empty;
+        }
+
+        private static DirectParts GetDirectParts(string html)
+        {
+            var result = new DirectParts();
+            if (string.IsNullOrEmpty(html)) return result;
+            var position = 0;
+            var depth = 0;
+            while (position < html.Length)
+            {
+                var token = HtmlToken.Match(html, position);
+                if (!token.Success) break;
+                position = token.Index + token.Length;
+                if (!token.Value.StartsWith("<", StringComparison.Ordinal))
+                {
+                    if (depth == 0)
+                    {
+                        var text = StripMarkup(token.Value);
+                        if (!string.IsNullOrWhiteSpace(text)) result.Text.Add(text);
+                    }
+                    continue;
+                }
+                if (token.Value.StartsWith("<!--", StringComparison.Ordinal)) continue;
+                var nameMatch = TagName.Match(token.Value);
+                if (!nameMatch.Success) continue;
+                var name = nameMatch.Groups["name"].Value;
+                var closing = token.Value.StartsWith("</", StringComparison.Ordinal);
+                if (closing)
+                {
+                    depth = Math.Max(0, depth - 1);
+                    continue;
+                }
+                if (depth == 0 && string.Equals(name, "a", StringComparison.OrdinalIgnoreCase))
+                {
+                    var anchor = ExtractElementAt(html, token.Index, "a");
+                    if (!string.IsNullOrEmpty(anchor))
+                    {
+                        result.Anchors.Add(anchor);
+                        position = token.Index + anchor.Length;
+                    }
+                    continue;
+                }
+                if (!VoidTags.Contains(name) && !token.Value.EndsWith("/>", StringComparison.Ordinal)) depth++;
+            }
+            return result;
+        }
+
+        private static bool HasClass(string element, string className)
+        {
+            var classes = GetAttribute(element, "class");
+            return classes.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Any(value => string.Equals(value, className, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static string GetInnerMarkup(string element)
+        {
+            if (string.IsNullOrEmpty(element)) return string.Empty;
+            var start = element.IndexOf('>');
+            var end = element.LastIndexOf('<');
+            return start >= 0 && end > start ? element.Substring(start + 1, end - start - 1) : string.Empty;
+        }
+
+        private static string ExtractElementById(string html, string tagName, string id)
+        {
+            foreach (Match match in Regex.Matches(html, "<" + tagName + "\\b[^>]*>", RegexOptions.IgnoreCase))
+            {
+                if (string.Equals(GetAttribute(match.Value, "id"), id, StringComparison.OrdinalIgnoreCase))
+                    return ExtractElementAt(html, match.Index, tagName);
+            }
+            return null;
+        }
+
+        private static string ExtractElementByClass(string html, string tagName, string className)
+        {
+            foreach (Match match in Regex.Matches(html ?? string.Empty, "<" + tagName + "\\b[^>]*>", RegexOptions.IgnoreCase))
+            {
+                if (HasClass(match.Value, className)) return ExtractElementAt(html, match.Index, tagName);
+            }
+            return null;
+        }
+
+        private static string ExtractElementByClass(string html, string className)
+        {
+            foreach (Match match in Regex.Matches(html ?? string.Empty, @"<[a-z0-9]+\b[^>]*>", RegexOptions.IgnoreCase))
+            {
+                if (!HasClass(match.Value, className)) continue;
+                var tagName = TagName.Match(match.Value).Groups["name"].Value;
+                var element = ExtractElementAt(html, match.Index, tagName);
+                if (!string.IsNullOrEmpty(element)) return element;
+            }
+            return null;
+        }
+
+        private static string ExtractElementAt(string html, int startIndex, string tagName)
+        {
+            var tagPattern = new Regex("</?" + tagName + "\\b[^>]*>", RegexOptions.IgnoreCase);
+            var depth = 0;
+            foreach (Match tag in tagPattern.Matches(html, startIndex))
+            {
+                var closing = tag.Value.StartsWith("</", StringComparison.Ordinal);
+                var selfClosing = tag.Value.EndsWith("/>", StringComparison.Ordinal);
+                if (closing)
+                {
+                    depth--;
+                    if (depth == 0) return html.Substring(startIndex, tag.Index + tag.Length - startIndex);
+                }
+                else if (!selfClosing)
+                {
+                    depth++;
+                }
+            }
+            return null;
+        }
+
+        private static string GetAttribute(string element, string name)
+        {
+            if (string.IsNullOrEmpty(element)) return string.Empty;
+            var match = Regex.Match(element,
+                "\\b" + Regex.Escape(name) + "\\s*=\\s*(?:\"(?<d>[^\"]*)\"|'(?<s>[^']*)'|(?<u>[^\\s>]+))",
+                RegexOptions.IgnoreCase);
+            if (!match.Success) return string.Empty;
+            var value = match.Groups["d"].Success ? match.Groups["d"].Value :
+                        match.Groups["s"].Success ? match.Groups["s"].Value : match.Groups["u"].Value;
+            return WebUtility.HtmlDecode(value);
+        }
+
+        private static string GetFirstImageUrl(string html)
+        {
+            var match = Regex.Match(html ?? string.Empty, "<img\\b[^>]*>", RegexOptions.IgnoreCase);
+            if (!match.Success) return string.Empty;
+            var src = GetAttribute(match.Value, "src");
+            return string.IsNullOrWhiteSpace(src) ? GetAttribute(match.Value, "data-src") : src;
+        }
+
+        private static string GetFirstImageWithClass(string html, string className)
+        {
+            foreach (Match match in Regex.Matches(html ?? string.Empty, "<img\\b[^>]*>", RegexOptions.IgnoreCase))
+            {
+                if (!HasClass(match.Value, className)) continue;
+                var src = GetAttribute(match.Value, "src");
+                return string.IsNullOrWhiteSpace(src) ? GetAttribute(match.Value, "data-src") : src;
+            }
+            return string.Empty;
+        }
+
+        private static string StripMarkup(string html)
+        {
+            if (string.IsNullOrEmpty(html)) return string.Empty;
+            var text = Regex.Replace(html, "<(script|style)\\b[^>]*>[\\s\\S]*?</\\1\\s*>", " ", RegexOptions.IgnoreCase);
+            text = Regex.Replace(text, "<br\\s*/?>|</(p|div|li|h[1-6])\\s*>", " ", RegexOptions.IgnoreCase);
+            text = Regex.Replace(text, "<[^>]+>", " ");
+            text = WebUtility.HtmlDecode(text);
+            return Regex.Replace(text, "\\s+", " ").Trim();
+        }
+
+        private static string NormalizeImageUrl(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return string.Empty;
+            url = WebUtility.HtmlDecode(url.Trim());
+            if (url.StartsWith("//", StringComparison.Ordinal)) return "https:" + url;
+            if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) return "https://" + url.Substring(7);
+            if (url.StartsWith("/", StringComparison.Ordinal)) return "https://bgm.tv" + url;
+            return url;
+        }
+
+        private static string NormalizeSiteUrl(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return string.Empty;
+            url = WebUtility.HtmlDecode(url.Trim());
+            if (url.StartsWith("//", StringComparison.Ordinal)) return "https:" + url;
+            if (url.StartsWith("/", StringComparison.Ordinal)) return "https://bgm.tv" + url;
+            return url;
+        }
+    }
+}

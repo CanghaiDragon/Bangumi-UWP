@@ -27,7 +27,8 @@ namespace Bangumi.Views
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            (((Frame.Parent as NavigationView)?.Parent as Grid).Parent as MainPage)?.SelectPlaceholderItem("详情");
+            if (MainPage.RootPage?.IsRightContentFrame(Frame) != true)
+                MainPage.RootPage?.SelectPlaceholderItem("详情");
             ViewModel = e.Parameter as DetailViewModel;
         }
 

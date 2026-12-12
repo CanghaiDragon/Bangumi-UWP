@@ -1,5 +1,6 @@
 ﻿using Bangumi.Api;
 using Bangumi.Api.Services;
+using Bangumi.ContentDialogs;
 using System;
 using Windows.System;
 using Windows.UI.Xaml;
@@ -35,9 +36,15 @@ namespace Bangumi.Views
             }
         }
 
-        private void LoginButton_Click(object sender, RoutedEventArgs e)
+        private async void LoginButton_Click(object sender, RoutedEventArgs e)
         {
-            Frame.Navigate(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
+            var dialog = new LoginDialog();
+            dialog.LoginCompleted += (s, args) =>
+            {
+                if (Frame != null && Frame.CurrentSourcePageType != typeof(MainPage))
+                    Frame.Navigate(typeof(MainPage));
+            };
+            await dialog.ShowAsync();
         }
 
         private void EnterButton_Click(object sender, RoutedEventArgs e)

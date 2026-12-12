@@ -14,7 +14,13 @@ namespace Bangumi.Api.Services
         Task<CollectionE> Collections(SubjectType subjectType);
         Task<CollectionE> Collections(SubjectType subjectType, bool refresh);
         Task<Collection> Collections(SubjectType subjectType, CollectionStatusType status, int offset, int limit);
+        Task<Collection> Collections(string username, SubjectType subjectType, CollectionStatusType status, int offset, int limit);
         Task<UserProfileHtml> UserProfile(string username);
+        Task<List<PublicTimelineEntry>> PublicTimeline(PublicTimelineScope scope = PublicTimelineScope.All, int page = 1);
+        Task<List<PublicTimelineReply>> TimelineReplies(PublicTimelineEntry entry);
+        Task<bool> ReplyToTimeline(PublicTimelineEntry entry, string content);
+        Task<bool> ReplyToTimeline(PublicTimelineEntry entry, string content, PublicTimelineReply replyTo);
+        Task<bool> LikeTimeline(PublicTimelineEntry entry, string value);
         Task<SubjectLarge> Subject(string subjectId);
         Task<SubjectLarge> SubjectEp(string subjectId);
         Task<UserPrivacy> GetPrivacyAsync();

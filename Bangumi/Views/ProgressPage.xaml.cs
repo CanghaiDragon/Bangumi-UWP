@@ -1,8 +1,10 @@
 ﻿using Bangumi.Api;
+using Bangumi.Api.Models;
 using Bangumi.Data;
 using Bangumi.Helper;
 using Bangumi.ViewModels;
 using System;
+using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using Windows.Devices.Input;
 using Windows.Foundation;
@@ -23,12 +25,22 @@ namespace Bangumi.Views
     public sealed partial class ProgressPage : Page, IPageStatus
     {
         public ProgressViewModel ViewModel { get; } = new ProgressViewModel();
+        public ObservableCollection<PublicTimelineEntry> TimelineEntries { get; } = new ObservableCollection<PublicTimelineEntry>();
 
         public bool IsLoading => ViewModel.IsLoading;
+        private bool _timelineHasLoaded;
+        private bool IsLoadingTimeline { get; set; }
+        private int _timelinePage;
+        private bool _timelineHasMore;
+        private bool _updatingTimelineScope;
+        private bool _isTimelineActionRunning;
+        private PublicTimelineScope _timelineScope = PublicTimelineScope.All;
 
         public async Task Refresh()
         {
-            await ViewModel.PopulateWatchingListAsync();
+            if (BangumiApi.BgmOAuth.IsLogin)
+                await ViewModel.PopulateWatchingListAsync();
+            await LoadTimelineAsync(true);
         }
 
         public ProgressPage()
@@ -38,25 +50,337 @@ namespace Bangumi.Views
 
         private async void Page_Loaded(object sender, RoutedEventArgs e)
         {
-            if (!BangumiApi.BgmOAuth.IsLogin)
+            if (!BangumiApi.BgmOAuth.IsLogin && _timelineScope != PublicTimelineScope.All)
             {
-                MainPage.RootPage.NavigateToPage(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
-                return;
+                _timelineScope = PublicTimelineScope.All;
+                _timelinePage = 0;
+                _timelineHasLoaded = false;
+                TimelineEntries.Clear();
             }
-            if (!ViewModel.IsLoading)
+            UpdateProgressSection();
+            if (BangumiApi.BgmOAuth.IsLogin && !ViewModel.IsLoading)
             {
                 ViewModel.PopulateWatchingListFromCache();
                 if (ViewModel.WatchingCollection.Count == 0)
-                {
                     await ViewModel.PopulateWatchingListAsync();
-                }
             }
+            UpdateProgressSection();
+            if (!_timelineHasLoaded)
+                await LoadTimelineAsync(false);
+        }
+
+        private void UpdateProgressSection()
+        {
+            var loggedIn = BangumiApi.BgmOAuth.IsLogin;
+            ProgressManagementPanel.Visibility = loggedIn ? Visibility.Visible : Visibility.Collapsed;
+            ProgressLoginPanel.Visibility = loggedIn ? Visibility.Collapsed : Visibility.Visible;
+            EmptyImage.Visibility = loggedIn && ViewModel.WatchingCollection.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            TimelineScopeComboBox.Visibility = loggedIn ? Visibility.Visible : Visibility.Collapsed;
+            TimelineScopeTextBlock.Visibility = loggedIn ? Visibility.Collapsed : Visibility.Visible;
+            _updatingTimelineScope = true;
+            TimelineScopeComboBox.SelectedIndex = (int)_timelineScope;
+            _updatingTimelineScope = false;
+        }
+
+        private async void LoginButton_Click(object sender, RoutedEventArgs e)
+        {
+            await MainPage.RootPage.ShowLoginDialogAsync();
+            UpdateProgressSection();
+            if (BangumiApi.BgmOAuth.IsLogin)
+            {
+                ViewModel.PopulateWatchingListFromCache();
+                if (ViewModel.WatchingCollection.Count == 0)
+                    await ViewModel.PopulateWatchingListAsync();
+            }
+            UpdateProgressSection();
+        }
+
+        private async void RefreshTimelineButton_Click(object sender, RoutedEventArgs e)
+        {
+            await LoadTimelineAsync(true);
+        }
+
+        private async void TimelineScopeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_updatingTimelineScope || !IsLoaded || !(TimelineScopeComboBox.SelectedItem is ComboBoxItem item)) return;
+            if (!Enum.TryParse(item.Tag?.ToString(), out PublicTimelineScope nextScope) || nextScope == _timelineScope) return;
+            if (nextScope != PublicTimelineScope.All && !BangumiApi.BgmOAuth.IsLogin) return;
+
+            _timelineScope = nextScope;
+            _timelinePage = 0;
+            _timelineHasLoaded = false;
+            _timelineHasMore = false;
+            TimelineEntries.Clear();
+            await LoadTimelineAsync(true);
+        }
+
+        private async void TimelineLoadMoreButton_Click(object sender, RoutedEventArgs e)
+        {
+            await LoadTimelineAsync(false);
+        }
+
+        private async Task LoadTimelineAsync(bool refresh)
+        {
+            if (IsLoadingTimeline || (_timelineHasLoaded && !refresh && !_timelineHasMore)) return;
+            IsLoadingTimeline = true;
+            TimelineStatusText.Text = "正在加载时间胶囊…";
+            RefreshTimelineButton.IsEnabled = false;
+            TimelineLoadMoreButton.IsEnabled = false;
+            var requestedPage = refresh ? 1 : _timelinePage + 1;
+            try
+            {
+                var entries = await BangumiApi.BgmApi.PublicTimeline(_timelineScope, requestedPage);
+                if (refresh) TimelineEntries.Clear();
+                if (!refresh && entries.Count > 0 && TimelineEntries.Count > 0 &&
+                    string.Equals(entries[0].Date, TimelineEntries[TimelineEntries.Count - 1].Date, StringComparison.Ordinal))
+                    entries[0].ShowDateHeader = false;
+                foreach (var entry in entries)
+                    TimelineEntries.Add(entry);
+                _timelineHasLoaded = true;
+                _timelinePage = requestedPage;
+                _timelineHasMore = _timelineScope != PublicTimelineScope.All && entries.Count > 0;
+                TimelineLoadMoreButton.Visibility = _timelineHasMore ? Visibility.Visible : Visibility.Collapsed;
+                TimelineStatusText.Text = TimelineEntries.Count == 0 ? "暂时没有动态" : string.Empty;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.{_timelineScope}.UI] LOAD_FAILED page={requestedPage} type={ex.GetType().Name}");
+                TimelineStatusText.Text = TimelineEntries.Count == 0
+                    ? "时间胶囊加载失败，请检查网站登录状态后刷新重试。"
+                    : "加载失败，请点击刷新或加载更多重试。";
+            }
+            finally
+            {
+                IsLoadingTimeline = false;
+                RefreshTimelineButton.IsEnabled = true;
+                TimelineLoadMoreButton.IsEnabled = true;
+            }
+        }
+
+        private void TimelineSubjectButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.DataContext is PublicTimelineEntry entry &&
+                !string.IsNullOrWhiteSpace(entry.SubjectId))
+            {
+                MainPage.RootPage?.NavigateToEpisodePage(entry.SubjectId, Frame);
+            }
+        }
+
+        private async void TimelineLikeButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(sender is Button button) || !(button.DataContext is PublicTimelineEntry entry) || !entry.CanLike) return;
+            if (!BangumiApi.BgmOAuth.IsLogin)
+            {
+                await ShowTimelineNoticeAsync("请先登录 Bangumi 账号，再对时间胶囊发表情。", "需要登录");
+                return;
+            }
+
+            var flyout = new MenuFlyout();
+            var reactions = new[]
+            {
+                new[] { "\uE043", "0" }, new[] { "\uE058", "104" }, new[] { "\uE026", "54" }, new[] { "\uE07C", "140" },
+                new[] { "\uE06A", "122" }, new[] { "\uE04A", "90" }, new[] { "\uE048", "88" }, new[] { "\uE040", "80" }
+            };
+            foreach (var reaction in reactions)
+            {
+                var item = new MenuFlyoutItem
+                {
+                    Text = reaction[0],
+                    Tag = reaction[1],
+                    FontFamily = new Windows.UI.Xaml.Media.FontFamily("ms-appx:///Assets/Fonts/BgmV3_1.ttf#Bgm"),
+                    FontSize = 20
+                };
+                item.Click += async (_, __) => await SendTimelineLikeAsync(entry, (string)item.Tag);
+                flyout.Items.Add(item);
+            }
+            flyout.ShowAt(button);
+        }
+
+        private async Task SendTimelineLikeAsync(PublicTimelineEntry entry, string value)
+        {
+            if (_isTimelineActionRunning) return;
+            _isTimelineActionRunning = true;
+            try
+            {
+                await BangumiApi.BgmApi.LikeTimeline(entry, value);
+                await LoadTimelineAsync(true);
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Action] LIKE_FAILED type={ex.GetType().Name}");
+                await ShowTimelineNoticeAsync(ex.Message, "表情发送失败");
+            }
+            finally
+            {
+                _isTimelineActionRunning = false;
+            }
+        }
+
+        private async void TimelineReplyButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(sender is Button button) || !(button.DataContext is PublicTimelineEntry entry) || !entry.CanReply) return;
+            if (!BangumiApi.BgmOAuth.IsLogin)
+            {
+                await ShowTimelineNoticeAsync("请先登录 Bangumi 账号，再评论时间胶囊。", "需要登录");
+                return;
+            }
+            if (_isTimelineActionRunning) return;
+
+            var input = new TextBox
+            {
+                AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap,
+                MinHeight = 96,
+                PlaceholderText = "写下评论"
+            };
+            var dialog = new ContentDialog
+            {
+                Title = "评论时间胶囊",
+                Content = input,
+                PrimaryButtonText = "发送",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = XamlRoot
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text)) return;
+
+            _isTimelineActionRunning = true;
+            try
+            {
+                await BangumiApi.BgmApi.ReplyToTimeline(entry, input.Text);
+                await LoadTimelineAsync(true);
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Action] REPLY_FAILED type={ex.GetType().Name}");
+                await ShowTimelineNoticeAsync(ex.Message, "评论发送失败");
+            }
+            finally
+            {
+                _isTimelineActionRunning = false;
+            }
+        }
+
+        private async void TimelineViewRepliesButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(sender is Button button) || !(button.DataContext is PublicTimelineEntry entry) || !entry.CanReply) return;
+            if (_isTimelineActionRunning) return;
+
+            try
+            {
+                var replies = await BangumiApi.BgmApi.TimelineReplies(entry);
+                var content = new StackPanel { Spacing = 8 };
+                PublicTimelineReply replyTo = null;
+                var replyInput = new TextBox
+                {
+                    AcceptsReturn = true,
+                    TextWrapping = TextWrapping.Wrap,
+                    MinHeight = 72,
+                    PlaceholderText = "写下回复；点某条回复可提醒对方"
+                };
+
+                if (replies.Count == 0)
+                {
+                    content.Children.Add(new TextBlock
+                    {
+                        Text = "暂时没有解析到回复内容。",
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                }
+                else
+                {
+                    foreach (var reply in replies)
+                    {
+                        var row = new StackPanel { Spacing = 3, Margin = new Thickness(0, 2, 0, 6) };
+                        row.Children.Add(new TextBlock
+                        {
+                            Text = string.IsNullOrWhiteSpace(reply.UserName) ? "用户" : reply.UserName,
+                            FontWeight = Windows.UI.Text.FontWeights.SemiBold
+                        });
+                        row.Children.Add(new TextBlock { Text = reply.Content, TextWrapping = TextWrapping.Wrap });
+                        if (!string.IsNullOrWhiteSpace(reply.UserId))
+                        {
+                            var replyButton = new Button
+                            {
+                                Content = "回复 " + (string.IsNullOrWhiteSpace(reply.UserName) ? "用户" : reply.UserName),
+                                Tag = reply,
+                                HorizontalAlignment = HorizontalAlignment.Left,
+                                Padding = new Thickness(8, 3, 8, 3)
+                            };
+                            replyButton.Click += (_, __) =>
+                            {
+                                replyTo = replyButton.Tag as PublicTimelineReply;
+                                replyInput.Text = "@" + reply.UserId + " ";
+                                replyInput.SelectionStart = replyInput.Text.Length;
+                                replyInput.Focus(FocusState.Programmatic);
+                            };
+                            row.Children.Add(replyButton);
+                        }
+                        content.Children.Add(row);
+                        content.Children.Add(new Border
+                        {
+                            Height = 1,
+                            Background = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Colors.Gray),
+                            Opacity = 0.35
+                        });
+                    }
+                }
+                content.Children.Add(new TextBlock { Text = "回复动态", Margin = new Thickness(0, 8, 0, 0) });
+                content.Children.Add(replyInput);
+
+                var scroll = new ScrollViewer
+                {
+                    Content = content,
+                    MaxHeight = 520,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+                };
+                var dialog = new ContentDialog
+                {
+                    Title = "查看回复（" + replies.Count + "）",
+                    Content = scroll,
+                    PrimaryButtonText = "发送回复",
+                    CloseButtonText = "关闭",
+                    DefaultButton = ContentDialogButton.Primary,
+                    XamlRoot = XamlRoot
+                };
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(replyInput.Text)) return;
+                if (!BangumiApi.BgmOAuth.IsLogin)
+                {
+                    await ShowTimelineNoticeAsync("请先登录 Bangumi 账号，再回复时间胶囊。", "需要登录");
+                    return;
+                }
+
+                _isTimelineActionRunning = true;
+                await BangumiApi.BgmApi.ReplyToTimeline(entry, replyInput.Text, replyTo);
+                await LoadTimelineAsync(true);
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Action] VIEW_REPLIES_FAILED type={ex.GetType().Name}");
+                await ShowTimelineNoticeAsync(ex.Message, "回复操作失败");
+            }
+            finally
+            {
+                _isTimelineActionRunning = false;
+            }
+        }
+
+        private async Task ShowTimelineNoticeAsync(string message, string title)
+        {
+            var dialog = new ContentDialog
+            {
+                Title = title,
+                Content = message,
+                CloseButtonText = "确定",
+                XamlRoot = XamlRoot
+            };
+            await dialog.ShowAsync();
         }
 
         private void GridView_ItemClick(object sender, ItemClickEventArgs e)
         {
             var selectedItem = (WatchProgress)e.ClickedItem;
-            this.Frame.Navigate(typeof(EpisodePage), selectedItem.SubjectId, new DrillInNavigationTransitionInfo());
+            MainPage.RootPage?.NavigateToEpisodePage(selectedItem.SubjectId, Frame);
         }
 
         /// <summary>

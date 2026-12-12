@@ -61,8 +61,8 @@ namespace Bangumi.ViewModels
                 }
                 catch (BgmUnauthorizedException)
                 {
-                    // 授权过期，返回登录界面
-                    MainPage.RootPage.NavigateToPage(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
+                    // 授权过期，显示应用内登录弹窗。
+                    await MainPage.RootPage.ShowLoginDialogAsync();
                     return;
                 }
                 catch (Exception)
@@ -88,14 +88,9 @@ namespace Bangumi.ViewModels
                 {
                     var retryPolicy = Policy.Handle<FlurlHttpException>(r => r.StatusCode == 503)
                         .WaitAndRetryAsync(3, retryAttempt =>
-                            TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)),
-                            (exception, timespan, retryCount, context) =>
-                            {
-                                Bangumi.Api.Common.DebugOutput.WriteLine($"Retry {retryCount}: {nameof(Watching.SubjectId)}: {context[nameof(Watching.SubjectId)]}, Exception: {exception}");
-                            });
+                            TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)));
                     foreach (var item in watchingsNotCached)
                     {
-                        Bangumi.Api.Common.DebugOutput.WriteLine($"Get SubjectEp, SubjectId: {item.SubjectId}");
                         subjectTasks.Add(retryPolicy
                             .ExecuteAsync(async (context) =>
                             {
@@ -112,7 +107,6 @@ namespace Bangumi.ViewModels
                             {
                                 { nameof(Watching.SubjectId), item.SubjectId }
                             }));
-                        Bangumi.Api.Common.DebugOutput.WriteLine($"Get Progress, SubjectId: {item.SubjectId}");
                         progressTasks.Add(retryPolicy
                             .ExecuteAsync(async (context) =>
                             {

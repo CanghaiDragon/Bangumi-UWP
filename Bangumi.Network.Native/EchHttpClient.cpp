@@ -1386,14 +1386,14 @@ namespace
         stage(logs, "TARGET_IP_REFRESH_TASK id=" + std::to_string(refresh_id) + " host=" + host + " phase=COMPLETE result=" + (result.success ? std::string("success") : std::string("failed")) + " final_stage=" + (result.success ? std::string("COMPLETE") : (result.ech_config_rejected ? std::string("ECH_NEGOTIATION_REJECTED") : std::string("DOH_RESOLUTION"))) + " target_ips=" + format_ip_list(result.ips) + " error=" + escape_diagnostic(result.error) + " elapsed_ms=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - refresh_started).count()));
         return result;
     }
-    void capture_refresh_diagnostics(RefreshResult& result, Windows::Data::Json::JsonArray const& logs, std::string const& host, bool emit_to_debug_output)
+    void capture_refresh_diagnostics(RefreshResult& result, Windows::Data::Json::JsonArray const& logs, std::string const& host, bool emit_failure_to_debug_output)
     {
         result.diagnostics.clear();
         for (auto const& entry : logs)
         {
             const auto line = "TARGET_IP_REFRESH_TASK id=" + std::to_string(result.refresh_id) + " host=" + host + " " + utf8(entry.GetString());
             result.diagnostics.push_back(line);
-            if (emit_to_debug_output)
+            if (emit_failure_to_debug_output && !result.success)
             {
 #if defined(BANGUMI_DEBUG_OUTPUT)
                 const auto debug_line = "[Bangumi.ECH.Refresh] " + line + "\r\n";
@@ -1980,7 +1980,7 @@ namespace
             stage(logs, "HTTP_READ_ELAPSED_MS=" + std::to_string(duration_cast<milliseconds>(steady_clock::now() - http_started).count()));
             auto elapsed = duration_cast<milliseconds>(steady_clock::now() - started).count();
             stage(logs, "TOTAL_MS=" + std::to_string(elapsed));
-            auto json = Windows::Data::Json::JsonObject{}; json.Insert(L"ok", Windows::Data::Json::JsonValue::CreateBooleanValue(true)); json.Insert(L"statusCode", Windows::Data::Json::JsonValue::CreateNumberValue(status_code)); json.Insert(L"headers", response_headers); json.Insert(L"bodyBase64", Windows::Data::Json::JsonValue::CreateStringValue(Windows::Security::Cryptography::CryptographicBuffer::EncodeToBase64String(Windows::Security::Cryptography::CryptographicBuffer::CreateFromByteArray(std::vector<uint8_t>(body.begin(), body.end()))))); json.Insert(L"bodyBytes", Windows::Data::Json::JsonValue::CreateNumberValue(body.size())); json.Insert(L"redirectPolicy", Windows::Data::Json::JsonValue::CreateStringValue(L"not-followed")); json.Insert(L"compressionPolicy", Windows::Data::Json::JsonValue::CreateStringValue(L"identity-only")); json.Insert(L"ip", Windows::Data::Json::JsonValue::CreateStringValue(to_hstring(target_ip))); json.Insert(L"logs", logs);
+            auto json = Windows::Data::Json::JsonObject{}; json.Insert(L"ok", Windows::Data::Json::JsonValue::CreateBooleanValue(true)); json.Insert(L"statusCode", Windows::Data::Json::JsonValue::CreateNumberValue(status_code)); json.Insert(L"headers", response_headers); json.Insert(L"bodyBase64", Windows::Data::Json::JsonValue::CreateStringValue(Windows::Security::Cryptography::CryptographicBuffer::EncodeToBase64String(Windows::Security::Cryptography::CryptographicBuffer::CreateFromByteArray(std::vector<uint8_t>(body.begin(), body.end()))))); json.Insert(L"bodyBytes", Windows::Data::Json::JsonValue::CreateNumberValue(body.size())); json.Insert(L"redirectPolicy", Windows::Data::Json::JsonValue::CreateStringValue(L"not-followed")); json.Insert(L"compressionPolicy", Windows::Data::Json::JsonValue::CreateStringValue(L"identity-only")); json.Insert(L"ip", Windows::Data::Json::JsonValue::CreateStringValue(to_hstring(target_ip)));
             return to_string(json.Stringify());
         }
         catch (hresult_error const& e)

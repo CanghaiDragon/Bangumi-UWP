@@ -1,0 +1,52 @@
+﻿using System;
+
+using System.Collections.Generic;
+
+namespace Bangumi.Api.Models
+{
+    public class PublicTimelineEntry
+    {
+        public string Id { get; set; }
+        public string TimelineId { get; set; }
+        public string LikeMainId { get; set; }
+        public string LikeRelatedId { get; set; }
+        public string Date { get; set; }
+        public bool ShowDateHeader { get; set; }
+        public string UserName { get; set; }
+        public string UserUrl { get; set; }
+        public string AvatarUrl { get; set; }
+        public string ActivityText { get; set; }
+        public string ItemsText { get; set; }
+        public string SupplementalText { get; set; }
+        public string SubjectText { get; set; }
+        public string SubjectUrl { get; set; }
+        public string SubjectId { get; set; }
+        public string Comment { get; set; }
+        public string ReplyContent { get; set; }
+        public string ReplyCount { get; set; }
+        public string ReplyButtonText { get; set; }
+        public string ReplyUrl { get; set; }
+        public bool CanReply { get; set; }
+        public bool CanLike { get; set; }
+        public List<PublicTimelineReaction> Reactions { get; set; } = new List<PublicTimelineReaction>();
+        public string TimeText { get; set; }
+        public string CoverUrl { get; set; }
+    }
+
+    public class PublicTimelineReply
+    {
+        public string UserId { get; set; }
+        public string UserName { get; set; }
+        public string Content { get; set; }
+    }
+
+    public class PublicTimelineReaction
+    {
+        public string MainId { get; set; }
+        public string Value { get; set; }
+        public int Total { get; set; }
+        public bool IsSelected { get; set; }
+        public int EmojiIndex { get; set; }
+        public string EmojiGlyph { get; set; }
+    }
+}

@@ -2,6 +2,7 @@
 using Bangumi.Api.Models;
 using Bangumi.Api.Services;
 using Bangumi.Common;
+using Bangumi.ContentDialogs;
 using Bangumi.Data;
 using Bangumi.Helper;
 using Bangumi.Networking;
@@ -10,6 +11,7 @@ using Microsoft.Toolkit.Uwp;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using Windows.Foundation;
@@ -65,8 +67,12 @@ namespace Bangumi
 
         public bool IsLoading
         {
-            get => (ContentFrame.Content as IPageStatus)?.IsLoading ?? false;
+            get => ActivePageStatus?.IsLoading ?? false;
         }
+
+        private IPageStatus ActivePageStatus =>
+            (HasRightContent ? RightContentFrame.Content : ContentFrame.Content) as IPageStatus;
+
         public void PageStatusChanged()
         {
             OnPropertyChanged(nameof(IsRefreshable));
@@ -79,6 +85,7 @@ namespace Bangumi
         private MenuFlyout AccountFlyout => (MenuFlyout)Resources["AccountFlyout"];
 
         private bool _canGoBack;
+        private bool _useTwoPageLayout;
         public bool CanGoBack
         {
             get => _canGoBack;
@@ -88,7 +95,12 @@ namespace Bangumi
         private bool CanGoBackWithinCurrentPage =>
             (ContentFrame.Content as CollectionPage)?.ViewModel.IsDetailView == true;
 
-        public bool IsRefreshable => ContentFrame.Content is IPageStatus;
+        private bool HasRightContent =>
+            RightContentPane.Visibility == Visibility.Visible &&
+            RightContentFrame.Visibility == Visibility.Visible &&
+            RightContentFrame.Content != null;
+
+        public bool IsRefreshable => ActivePageStatus != null;
 
         public static MainPage RootPage { get; private set; }
         public bool HasDialog = false;
@@ -96,6 +108,7 @@ namespace Bangumi
         public MainPage()
         {
             this.InitializeComponent();
+            UpdateContentLayout(new Size(Window.Current.Bounds.Width, Window.Current.Bounds.Height));
 #if DEBUG
             TitleBar.Text += " (Debug)";
 #endif
@@ -119,7 +132,12 @@ namespace Bangumi
                 }
             };
 
-            RefreshButton.Click += (sender, e) => (ContentFrame.Content as IPageStatus)?.Refresh();
+            RefreshButton.Click += async (sender, e) =>
+            {
+                var activePage = ActivePageStatus;
+                if (activePage != null)
+                    await activePage.Refresh();
+            };
             SearchButton.Click += (sender, e) => NavigateToPage(typeof(SearchPage), null, new SlideNavigationTransitionInfo { Effect = SlideNavigationTransitionEffect.FromRight });
             SettingButton.Click += (sender, e) => NavigateToPage(typeof(SettingsPage), null, new SlideNavigationTransitionInfo { Effect = SlideNavigationTransitionEffect.FromRight });
 
@@ -146,6 +164,30 @@ namespace Bangumi
                 BangumiData.Init(Path.Combine(ApplicationData.Current.LocalFolder.Path, "bangumi-data"),
                                  SettingHelper.UseBiliApp,
                                  (message) => NotificationHelper.Notify(message));
+            }
+
+        }
+
+        private void AdaptiveContentGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            UpdateContentLayout(e.NewSize);
+        }
+
+        private void UpdateContentLayout(Size availableSize)
+        {
+            var useTwoPageLayout = availableSize.Width >= availableSize.Height;
+            _useTwoPageLayout = useTwoPageLayout;
+            if (useTwoPageLayout)
+            {
+                LeftContentColumn.Width = new GridLength(4, GridUnitType.Star);
+                RightContentColumn.Width = new GridLength(6, GridUnitType.Star);
+                RightContentPane.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                LeftContentColumn.Width = new GridLength(1, GridUnitType.Star);
+                RightContentColumn.Width = new GridLength(0, GridUnitType.Pixel);
+                RightContentPane.Visibility = Visibility.Collapsed;
             }
 
         }
@@ -186,6 +228,14 @@ namespace Bangumi
             {
                 return false;
             }
+            if (HasRightContent)
+            {
+                if (RightContentFrame.CanGoBack)
+                    RightContentFrame.GoBack();
+                else
+                    ClearRightContent();
+                return true;
+            }
             if (CanGoBackWithinCurrentPage)
             {
                 var collectionPage = (CollectionPage)ContentFrame.Content;
@@ -202,7 +252,60 @@ namespace Bangumi
 
         private void UpdateBackButtonStatus()
         {
-            CanGoBack = (ContentFrame.CanGoBack || CanGoBackWithinCurrentPage) && !(this.Frame.CurrentSourcePageType == typeof(LoginPage));
+            CanGoBack = (HasRightContent || ContentFrame.CanGoBack || CanGoBackWithinCurrentPage) && !(this.Frame.CurrentSourcePageType == typeof(LoginPage));
+        }
+
+        public void NavigateToDetailPage(object parameter)
+        {
+            if (_useTwoPageLayout && RightContentPane.Visibility == Visibility.Visible)
+            {
+                RightContentFrame.Visibility = Visibility.Visible;
+                RightContentFrame.Navigate(typeof(DetailPage), parameter, new DrillInNavigationTransitionInfo());
+                return;
+            }
+
+            NavigateToPage(typeof(DetailPage), parameter, new DrillInNavigationTransitionInfo());
+        }
+
+        public void NavigateToEpisodePage(object subjectId, Frame sourceFrame = null)
+        {
+            if (_useTwoPageLayout && RightContentPane.Visibility == Visibility.Visible)
+            {
+                if (!IsRightContentFrame(sourceFrame)) RightContentFrame.BackStack.Clear();
+                RightContentFrame.Visibility = Visibility.Visible;
+                RightContentFrame.Navigate(typeof(EpisodePage), subjectId, new DrillInNavigationTransitionInfo());
+                return;
+            }
+
+            ContentFrame.Navigate(typeof(EpisodePage), subjectId, new DrillInNavigationTransitionInfo());
+        }
+
+        public void NavigateToSidePage(Type pageType, object parameter = null)
+        {
+            if (_useTwoPageLayout && RightContentPane.Visibility == Visibility.Visible)
+            {
+                RightContentFrame.Visibility = Visibility.Visible;
+                RightContentFrame.Navigate(pageType, parameter, new DrillInNavigationTransitionInfo());
+                RightContentFrame.BackStack.Clear();
+                return;
+            }
+
+            ContentFrame.Navigate(pageType, parameter, new DrillInNavigationTransitionInfo());
+        }
+
+        public bool IsRightContentFrame(Frame frame) => ReferenceEquals(frame, RightContentFrame);
+
+        private void ClearRightContent()
+        {
+            RightContentFrame.BackStack.Clear();
+            RightContentFrame.Visibility = Visibility.Collapsed;
+            UpdateBackButtonStatus();
+        }
+
+        private void RightContentFrame_Navigated(object sender, Windows.UI.Xaml.Navigation.NavigationEventArgs e)
+        {
+            UpdateBackButtonStatus();
+            PageStatusChanged();
         }
 
         /// <summary>
@@ -210,15 +313,15 @@ namespace Bangumi
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
-        private void TimeMachineMenuItem_Click(object sender, RoutedEventArgs e)
+        private async void TimeMachineMenuItem_Click(object sender, RoutedEventArgs e)
         {
             if (BangumiApi.BgmOAuth.IsLogin)
             {
-                NavigateToPage(typeof(TimeMachinePage), null, new DrillInNavigationTransitionInfo());
+                NavigateToSidePage(typeof(TimeMachinePage));
             }
             else
             {
-                NavigateToPage(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
+                await ShowLoginDialogAsync();
             }
         }
 
@@ -252,9 +355,14 @@ namespace Bangumi
             await UpdateAvatar();
         }
 
-        private void TransportProbeMenuItem_Click(object sender, RoutedEventArgs e)
+        private async void TransportProbeMenuItem_Click(object sender, RoutedEventArgs e)
         {
-            NavigateToPage(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
+            await ShowLoginDialogAsync();
+        }
+
+        internal async Task ShowLoginDialogAsync()
+        {
+            await new LoginDialog().ShowAsync();
         }
 
         private async Task UpdateAvatar()
@@ -431,9 +539,6 @@ namespace Bangumi
                 Category = NetworkRequestCategory.Api
             });
             await session.UpdateFromResponseHeadersAsync(response.Headers);
-            System.Diagnostics.Debug.WriteLine("[Bangumi.AuthenticatedHtml] host=bgm.tv path=" + uri.AbsolutePath +
-                " mode=" + (SelectedNetworkTransport.IsEchEnabled ? "ECH" : "System") +
-                " status=" + response.StatusCode + " body_bytes=" + (response.Body?.Length ?? 0));
             return new ApiTransportResponse
             {
                 StatusCode = response.StatusCode,

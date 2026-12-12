@@ -43,7 +43,6 @@ namespace Bangumi.BackgroundTasks
         /// </summary>
         public async void Run(IBackgroundTaskInstance taskInstance)
         {
-            Bangumi.Api.Common.DebugOutput.WriteLine("Background " + taskInstance.Task.Name + " Starting...");
 
             // Query BackgroundWorkCost
             // Guidance: If BackgroundWorkCost is high, then perform only the minimum amount
@@ -100,14 +99,9 @@ namespace Bangumi.BackgroundTasks
                         {
                             var retryPolicy = Policy.Handle<FlurlHttpException>(r => r.StatusCode == 503)
                                 .WaitAndRetryAsync(3, retryAttempt =>
-                                    TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)),
-                                    (exception, timespan, retryCount, context) =>
-                                    {
-                                        Bangumi.Api.Common.DebugOutput.WriteLine($"Retry {retryCount}: {nameof(Watching.SubjectId)}: {context[nameof(Watching.SubjectId)]}, Exception: {exception}");
-                                    });
+                                    TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)));
                             foreach (var item in watchingsNotCached)
                             {
-                                Bangumi.Api.Common.DebugOutput.WriteLine($"Get SubjectEp, SubjectId: {item.SubjectId}");
                                 subjectTasks.Add(retryPolicy
                                     .ExecuteAsync(async (context) =>
                                     {
@@ -124,7 +118,6 @@ namespace Bangumi.BackgroundTasks
                                     {
                                         { nameof(Watching.SubjectId), item.SubjectId }
                                     }));
-                                Bangumi.Api.Common.DebugOutput.WriteLine($"Get Progress, SubjectId: {item.SubjectId}");
                                 progressTasks.Add(retryPolicy
                                     .ExecuteAsync(async (context) =>
                                     {
@@ -165,11 +158,11 @@ namespace Bangumi.BackgroundTasks
                     cur.Value.Unregister(true);
                 }
                 ToastNotificationHelper.Toast("后台任务", "用户认证过期，后台任务已取消。");
-                Bangumi.Api.Common.DebugOutput.WriteLine(e.StackTrace);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Background.Refresh] FAILED type={e.GetType().Name}");
             }
             catch (Exception ex)
             {
-                Bangumi.Api.Common.DebugOutput.WriteLine(ex.StackTrace);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Background.Refresh] FAILED type={ex.GetType().Name}");
             }
             finally
             {
@@ -206,7 +199,6 @@ namespace Bangumi.BackgroundTasks
             _cancelRequested = true;
             _cancelReason = reason;
 
-            Bangumi.Api.Common.DebugOutput.WriteLine("Background " + sender.Task.Name + " Cancel Requested...");
         }
 
         public static void Start(IBackgroundTaskInstance taskInstance)

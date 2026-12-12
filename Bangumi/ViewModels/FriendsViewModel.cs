@@ -35,12 +35,6 @@ namespace Bangumi.ViewModels
                 foreach (var friend in friends)
                     Friends.Add(friend);
                 OnPropertyChanged(nameof(FriendCountText));
-                Debug.WriteLine($"[Friends.Page] LOAD_SUCCESS count={Friends.Count}");
-            }
-            catch (System.Exception ex)
-            {
-                Debug.WriteLine($"[Friends.Page] LOAD_FAILED type={ex.GetType().Name}");
-                throw;
             }
             finally
             {

@@ -100,7 +100,7 @@ namespace Bangumi.ViewModels
             {
                 NotificationHelper.Notify("获取时间表失败！\n" + e.Message.Replace("\r\n\r\n", "\r\n").TrimEnd('\n').TrimEnd('\r'),
                                           NotifyType.Error);
-                Bangumi.Api.Common.DebugOutput.WriteLine(e.Message);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Calendar.Load] FAILED type={e.GetType().Name}");
             }
             finally
             {

@@ -6,35 +6,35 @@ using Windows.Storage.Streams;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media.Imaging;
-using Windows.UI.Xaml.Navigation;
 
-namespace Bangumi.Views
+namespace Bangumi.ContentDialogs
 {
-    public sealed partial class LoginTransportProbePage : Page
+    public sealed partial class LoginDialog : ContentDialog
     {
         private CancellationTokenSource _operationCancellation;
         private BangumiWebLoginFlow _loginFlow;
 
-        public LoginTransportProbePage()
+        public event EventHandler LoginCompleted;
+
+        public LoginDialog()
         {
             InitializeComponent();
             UpdateModeText();
+            Loaded += ContentDialog_Loaded;
         }
 
-        protected override async void OnNavigatedTo(NavigationEventArgs e)
+        private async void ContentDialog_Loaded(object sender, RoutedEventArgs e)
         {
-            base.OnNavigatedTo(e);
             UpdateModeText();
             await BangumiWebSession.Current.LoadAsync();
-            Append(BangumiWebSession.Current.IsLoggedIn
-                ? "已保存网站会话（Cookie 值不会显示）。"
+            SetStatus(BangumiWebSession.Current.IsLoggedIn
+                ? "已保存网站登录会话。"
                 : "尚未保存网站登录会话。");
         }
 
-        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        private void ContentDialog_Closed(ContentDialog sender, ContentDialogClosedEventArgs args)
         {
             _operationCancellation?.Cancel();
-            base.OnNavigatedFrom(e);
         }
 
         private void UpdateModeText()
@@ -46,13 +46,11 @@ namespace Bangumi.Views
         {
             await RunOperationAsync(async cancellationToken =>
             {
-                Append("开始初始化登录会话和获取验证码。");
+                SetStatus("正在获取验证码…");
                 _loginFlow = new BangumiWebLoginFlow();
                 var image = await _loginFlow.InitializeAsync(cancellationToken);
                 await ShowCaptchaAsync(image);
-                RefreshCaptchaButton.IsEnabled = true;
-                SubmitLoginButton.IsEnabled = true;
-                Append("验证码已加载。请填写账号、密码和验证码后提交。");
+                SetStatus("验证码已加载，请填写后登录。");
             });
         }
 
@@ -60,7 +58,7 @@ namespace Bangumi.Views
         {
             if (_loginFlow == null)
             {
-                Append("请先获取验证码。");
+                SetStatus("请先获取验证码。");
                 return;
             }
             await RunOperationAsync(async cancellationToken =>
@@ -68,7 +66,7 @@ namespace Bangumi.Views
                 var image = await _loginFlow.RefreshCaptchaAsync(cancellationToken);
                 await ShowCaptchaAsync(image);
                 CaptchaTextBox.Text = string.Empty;
-                Append("验证码已刷新。");
+                SetStatus("验证码已刷新。");
             });
         }
 
@@ -76,24 +74,28 @@ namespace Bangumi.Views
         {
             if (_loginFlow == null)
             {
-                Append("请先获取验证码。");
+                SetStatus("请先获取验证码。");
                 return;
             }
+
             var account = AccountTextBox.Text?.Trim();
             var password = PasswordInput.Password;
             var captcha = CaptchaTextBox.Text?.Trim();
+            var succeeded = false;
             await RunOperationAsync(async cancellationToken =>
             {
-                Append("正在提交登录表单。");
-                await _loginFlow.LoginAsync(account, password, captcha, cancellationToken, Append);
+                SetStatus("正在登录并授权…");
+                await _loginFlow.LoginAsync(account, password, captcha, cancellationToken, SetStatus);
                 PasswordInput.Password = string.Empty;
                 _loginFlow = null;
-                RefreshCaptchaButton.IsEnabled = false;
-                SubmitLoginButton.IsEnabled = false;
-                Append("集成登录完成。OAuth API 登录状态已启用。");
+                succeeded = true;
+                SetStatus("登录成功，网站会话和 API 授权已保存。");
                 if (MainPage.RootPage != null)
                     await MainPage.RootPage.OnIntegratedLoginCompletedAsync();
+                LoginCompleted?.Invoke(this, EventArgs.Empty);
             });
+
+            if (succeeded) Hide();
         }
 
         private async void ClearSessionButton_Click(object sender, RoutedEventArgs e)
@@ -106,9 +108,7 @@ namespace Bangumi.Views
                 CaptchaImageControl.Source = null;
                 CaptchaTextBox.Text = string.Empty;
                 PasswordInput.Password = string.Empty;
-                RefreshCaptchaButton.IsEnabled = false;
-                SubmitLoginButton.IsEnabled = false;
-                Append("已清除网站 Cookie 会话。");
+                SetStatus("网站登录会话已清除。");
             });
         }
 
@@ -126,12 +126,12 @@ namespace Bangumi.Views
             }
             catch (OperationCanceledException)
             {
-                Append("操作已取消。");
+                SetStatus("操作已取消。");
             }
             catch (Exception ex)
             {
-                Append("操作失败：" + ex.Message);
-                System.Diagnostics.Debug.WriteLine("[Bangumi.WebLogin] FAILURE mode=" + mode + " exception=" + ex.GetType().Name);
+                SetStatus("登录失败：" + ex.Message);
+                Bangumi.Api.Common.DebugOutput.WriteLine("[Bangumi.WebLogin] FAILURE mode=" + mode + " exception=" + ex.GetType().Name);
             }
             finally
             {
@@ -151,6 +151,7 @@ namespace Bangumi.Views
             RefreshCaptchaButton.IsEnabled = !busy && _loginFlow != null;
             SubmitLoginButton.IsEnabled = !busy && _loginFlow != null;
             ClearSessionButton.IsEnabled = !busy;
+            IsSecondaryButtonEnabled = !busy;
         }
 
         private async Task ShowCaptchaAsync(byte[] bytes)
@@ -169,9 +170,9 @@ namespace Bangumi.Views
             }
         }
 
-        private void Append(string message)
+        private void SetStatus(string message)
         {
-            ResultText.Text += (string.IsNullOrEmpty(ResultText.Text) ? string.Empty : Environment.NewLine) + message;
+            StatusText.Text = message ?? string.Empty;
         }
     }
 }

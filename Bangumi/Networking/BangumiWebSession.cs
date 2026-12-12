@@ -372,10 +372,6 @@ namespace Bangumi.Networking
                 Body = body,
                 Timeout = TimeSpan.FromSeconds(25)
             }, cancellationToken);
-            System.Diagnostics.Debug.WriteLine("[Bangumi.WebLogin] stage=" + uri.AbsolutePath + " mode=" +
-                (SelectedNetworkTransport.IsEchEnabled ? "ECH" : "System") + " status=" + response.StatusCode +
-                " body_bytes=" + (response.Body?.Length ?? 0) + " set_cookie=" + HasHeader(response, "Set-Cookie") +
-                " location=" + HasHeader(response, "Location"));
             return response;
         }
 
@@ -441,7 +437,6 @@ namespace Bangumi.Networking
         }
 
         private static string GetBodyText(NetworkResponse response) => Encoding.UTF8.GetString(response?.Body ?? Array.Empty<byte>());
-        private static bool HasHeader(NetworkResponse response, string name) => !string.IsNullOrWhiteSpace(GetHeader(response, name));
         private static string GetHeader(NetworkResponse response, string name) =>
             response?.Headers != null && response.Headers.TryGetValue(name, out var value) ? value : string.Empty;
 

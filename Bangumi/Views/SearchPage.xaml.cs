@@ -37,13 +37,13 @@ namespace Bangumi.Views
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            (((Frame.Parent as NavigationView)?.Parent as Grid).Parent as MainPage)?.SelectPlaceholderItem("搜索");
+            MainPage.RootPage?.SelectPlaceholderItem("搜索");
         }
 
         private void GridView_ItemClick(object sender, ItemClickEventArgs e)
         {
             var selectedItem = (SubjectForSearch)e.ClickedItem;
-            this.Frame.Navigate(typeof(EpisodePage), selectedItem.Id, new DrillInNavigationTransitionInfo());
+            MainPage.RootPage?.NavigateToEpisodePage(selectedItem.Id, Frame);
         }
 
         private void AutoSuggestBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -77,7 +77,7 @@ namespace Bangumi.Views
                 int.TryParse(args.QueryText, out var result);
                 if (result > 0)
                 {
-                    Frame.Navigate(typeof(EpisodePage), result, new DrillInNavigationTransitionInfo());
+                    MainPage.RootPage?.NavigateToEpisodePage(result, Frame);
                 }
                 if (!ViewModel.CheckIfSearched())
                 {

@@ -55,7 +55,7 @@ namespace Bangumi.Views
         private void GridView_ItemClick(object sender, ItemClickEventArgs e)
         {
             var selectedItem = (SubjectForCalendar)e.ClickedItem;
-            this.Frame.Navigate(typeof(EpisodePage), selectedItem.Id, new DrillInNavigationTransitionInfo());
+            MainPage.RootPage?.NavigateToEpisodePage(selectedItem.Id, Frame);
         }
 
         // 更新条目收藏状态

@@ -118,7 +118,6 @@ namespace Bangumi.Api.Services
             }
 
             ApiTransportResponse response;
-            Debug.WriteLine($"[OAuth.Transport] REQUEST method=POST path=/{path} mode={(_useEchForOAuth() ? "ECH" : "System")}");
             try
             {
                 response = await _oauthTransportOverride(new Uri($"{OAuthHOST}/{path}"), "POST", headers, body).ConfigureAwait(false);
@@ -129,16 +128,12 @@ namespace Bangumi.Api.Services
             }
             if (response == null)
             {
-                Debug.WriteLine($"[OAuth.Transport] RESPONSE path=/{path} missing=true");
+                DebugOutput.WriteLine($"[OAuth.Transport] RESPONSE_MISSING path=/{path}");
                 throw new OAuthTransportException(0, "OAuth selected transport returned no response.");
             }
-            var contentType = response.Headers != null && response.Headers.TryGetValue("Content-Type", out var responseContentType)
-                ? responseContentType.Split(';')[0]
-                : "unknown";
-            Debug.WriteLine($"[OAuth.Transport] RESPONSE path=/{path} status={response.StatusCode} bodyBytes={response.Body?.Length ?? 0} contentType={contentType}");
             if (response.StatusCode < 200 || response.StatusCode > 299)
             {
-                Debug.WriteLine($"[OAuth.Transport] REJECTED path=/{path} status={response.StatusCode}");
+                DebugOutput.WriteLine($"[OAuth.Transport] REJECTED path=/{path} status={response.StatusCode}");
                 throw new OAuthTransportException(response.StatusCode, $"OAuth request failed with HTTP {response.StatusCode}.");
             }
 
@@ -146,12 +141,11 @@ namespace Bangumi.Api.Services
             try
             {
                 var result = JsonSerializer.Deserialize<T>(json);
-                Debug.WriteLine($"[OAuth.Transport] PARSE_SUCCESS path=/{path} resolved={!ReferenceEquals(result, null)}");
                 return result;
             }
             catch (Exception exception)
             {
-                Debug.WriteLine($"[OAuth.Transport] PARSE_FAILED path=/{path} type={exception.GetType().Name}");
+                DebugOutput.WriteLine($"[OAuth.Transport] PARSE_FAILED path=/{path} type={exception.GetType().Name}");
                 throw;
             }
         }
@@ -173,7 +167,6 @@ namespace Bangumi.Api.Services
             {
                 try
                 {
-                    DebugOutput.WriteLine($"第{i + 1}次尝试获取Token。");
                     if (UseSelectedOAuthTransport)
                     {
                         MyToken = await SendTransportFormAsync<AccessToken>("access_token", new[]
@@ -200,14 +193,11 @@ namespace Bangumi.Api.Services
                     }
                     MyToken.Expires = DateTime.Now.AddSeconds(MyToken.ExpiresIn).ToJsTick();
                     await SaveToken().ConfigureAwait(false);
-                    Debug.WriteLine($"[OAuth.Token] EXCHANGE_SUCCESS userIdPresent={MyToken.UserId > 0} expiresInPositive={MyToken.ExpiresIn > 0} scopePresent={!string.IsNullOrWhiteSpace(MyToken.Scope)}");
                     break;
                 }
                 catch (Exception e)
                 {
-                    Debug.WriteLine($"[OAuth.Token] EXCHANGE_ATTEMPT_FAILED attempt={i + 1} type={e.GetType().Name}");
-                    DebugOutput.WriteLine($"第{i + 1}次尝试获取Token失败。");
-                    DebugOutput.WriteLine(e.StackTrace);
+                    DebugOutput.WriteLine($"[OAuth.Token] EXCHANGE_ATTEMPT_FAILED attempt={i + 1} type={e.GetType().Name}");
                     await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
                     if (i + 1 >= RetryCount)
                     {
@@ -233,7 +223,6 @@ namespace Bangumi.Api.Services
                 return;
             }
             IsTokenChecking = true;
-            DebugOutput.WriteLine("检查 Token 有效期。");
             try
             {
                 AccessToken tokenStatus;
@@ -292,7 +281,6 @@ namespace Bangumi.Api.Services
                 throw new BgmUnauthorizedException();
             }
 
-            DebugOutput.WriteLine("刷新Token。");
             for (int i = 0; i < RetryCount; i++)
             {
                 try
@@ -342,8 +330,7 @@ namespace Bangumi.Api.Services
                         IsLogin = false;
                         throw new BgmUnauthorizedException();
                     }
-                    DebugOutput.WriteLine($"第{i + 1}次尝试获取Token失败。");
-                    DebugOutput.WriteLine(e.StackTrace);
+                    DebugOutput.WriteLine($"[OAuth.Token] REFRESH_ATTEMPT_FAILED attempt={i + 1} type={e.GetType().Name}");
                     await Task.Delay(1000).ConfigureAwait(false);
                     if (i + 1 >= RetryCount)
                     {
@@ -352,8 +339,7 @@ namespace Bangumi.Api.Services
                 }
                 catch (Exception e)
                 {
-                    DebugOutput.WriteLine($"第{i + 1}次尝试获取Token失败。");
-                    DebugOutput.WriteLine(e.StackTrace);
+                    DebugOutput.WriteLine($"[OAuth.Token] REFRESH_ATTEMPT_FAILED attempt={i + 1} type={e.GetType().Name}");
                     await Task.Delay(1000).ConfigureAwait(false);
                     if (i + 1 >= RetryCount)
                     {

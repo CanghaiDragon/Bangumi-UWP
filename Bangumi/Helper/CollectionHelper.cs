@@ -67,11 +67,9 @@ namespace Bangumi.Helper
                         origin.Insert(i, dest[i]);
                     }
                 }
-                Bangumi.Api.Common.DebugOutput.WriteLine($"{nameof(compareCount)}: {compareCount}");
                 // 若通过以上步骤无法排好序，则重置列表
                 if (!origin.SequenceEqualExT(dest))
                 {
-                    Bangumi.Api.Common.DebugOutput.WriteLine("比较失败，重置列表！");
                     origin.Clear();
                     foreach (var item in dest)
                     {

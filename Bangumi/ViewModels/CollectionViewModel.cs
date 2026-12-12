@@ -304,43 +304,24 @@ namespace Bangumi.ViewModels
 
         public async Task GoToPageAsync(int pageNumber)
         {
-#if DEBUG
-            Debug.WriteLine($"[Collection.PageJump] REQUEST requestedPage={pageNumber} selectedPage={SelectedPage + 1} detail={IsDetailView} updating={IsUpdating} pageCount={PageCount}");
-#endif
             if (!IsDetailView || IsUpdating || pageNumber < 1 || pageNumber > PageCount)
             {
-#if DEBUG
-                var reason = !IsDetailView ? "not_in_detail_view" : IsUpdating ? "already_updating" : "page_out_of_range";
-                Debug.WriteLine($"[Collection.PageJump] REJECTED requestedPage={pageNumber} reason={reason} selectedPage={SelectedPage + 1} pageCount={PageCount}");
-#endif
                 return;
             }
             var page = pageNumber - 1;
             if (page == SelectedPage)
             {
-#if DEBUG
-                Debug.WriteLine($"[Collection.PageJump] NO_OP reason=already_on_page page={pageNumber}");
-#endif
                 return;
             }
             SelectedPage = page;
             if (_hasLoadedAllDetailItems)
             {
-#if DEBUG
-                Debug.WriteLine($"[Collection.PageJump] APPLY source=local requestedPage={pageNumber} offset={page * 24}");
-#endif
                 UpdateDetailPageFromLocal();
             }
             else
             {
-#if DEBUG
-                Debug.WriteLine($"[Collection.PageJump] APPLY source=api requestedPage={pageNumber} offset={page * 24}");
-#endif
                 await LoadDetailPageAsync();
             }
-#if DEBUG
-            Debug.WriteLine($"[Collection.PageJump] COMPLETE requestedPage={pageNumber} selectedPage={SelectedPage + 1} pageCount={PageCount} visibleGroups={PagedSubjectCollection.Count} visibleItems={(PagedSubjectCollection.Count == 0 ? 0 : PagedSubjectCollection[0].Items?.Count ?? 0)}");
-#endif
         }
 
         private async Task LoadDetailPageAsync()
@@ -355,9 +336,6 @@ namespace Bangumi.ViewModels
             try
             {
                 SelectedPage = Math.Min(SelectedPage, PageCount - 1);
-#if DEBUG
-                Debug.WriteLine($"[Collection.PageLoad] START page={SelectedPage + 1} offset={SelectedPage * 24} limit=24 status={_selectedStatus.Value}");
-#endif
                 IsLoading = true;
                 IsUpdating = true;
                 var page = await BangumiApi.BgmApi.Collections(SubjectType, _selectedStatus.Value, SelectedPage * 24, 24);
@@ -373,25 +351,16 @@ namespace Bangumi.ViewModels
                 page.HeaderLabel = $"第 {SelectedPage + 1} 页";
                 PagedSubjectCollection.Add(page);
                 NotifyPageStateChanged();
-#if DEBUG
-                Debug.WriteLine($"[Collection.PageLoad] SUCCESS requestedOffset={SelectedPage * 24} fetchedOffset={page.FetchedOffset} fetchedCount={page.FetchedCount} total={page.Count} visibleItems={page.Items?.Count ?? 0} selectedPage={SelectedPage + 1} pageCount={PageCount}");
-#endif
             }
             catch (Exception e)
             {
-#if DEBUG
-                Debug.WriteLine($"[Collection.PageLoad] FAILURE page={SelectedPage + 1} exceptionType={e.GetType().FullName} hresult=0x{e.HResult:X8}");
-#endif
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Collection.PageLoad] FAILURE page={SelectedPage + 1} exceptionType={e.GetType().FullName} hresult=0x{e.HResult:X8}");
                 NotificationHelper.Notify("获取收藏失败！\n" + e.Message.Replace("\r\n\r\n", "\r\n").TrimEnd('\n').TrimEnd('\r'), NotifyType.Error);
-                Bangumi.Api.Common.DebugOutput.WriteLine(e.Message);
             }
             finally
             {
                 IsUpdating = false;
                 IsLoading = false;
-#if DEBUG
-                Debug.WriteLine($"[Collection.PageLoad] END page={SelectedPage + 1} updating={IsUpdating} visibleGroups={PagedSubjectCollection.Count}");
-#endif
             }
         }
 
@@ -450,7 +419,7 @@ namespace Bangumi.ViewModels
             {
                 NotificationHelper.Notify("获取用户收藏失败！\n" + e.Message.Replace("\r\n\r\n", "\r\n").TrimEnd('\n').TrimEnd('\r'),
                                           NotifyType.Error);
-                Bangumi.Api.Common.DebugOutput.WriteLine(e.Message);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Collection.Load] FAILED type={e.GetType().Name} hresult=0x{e.HResult:X8}");
             }
             finally
             {

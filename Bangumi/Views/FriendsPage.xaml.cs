@@ -26,7 +26,7 @@ namespace Bangumi.Views
         {
             if (!BangumiApi.BgmOAuth.IsLogin)
             {
-                MainPage.RootPage.NavigateToPage(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
+                await MainPage.RootPage.ShowLoginDialogAsync();
                 return;
             }
             if (_loaded) return;
@@ -38,7 +38,7 @@ namespace Bangumi.Views
             catch (Exception ex)
             {
                 NotificationHelper.Notify("好友列表加载失败。", NotifyType.Error);
-                System.Diagnostics.Debug.WriteLine($"[Friends.Page] NOTIFICATION type={ex.GetType().Name}");
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Friends.Page] NOTIFICATION type={ex.GetType().Name}");
             }
             MainPage.RootPage.PageStatusChanged();
         }

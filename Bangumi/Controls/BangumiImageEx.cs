@@ -40,17 +40,6 @@ namespace Bangumi.Controls
 
         protected override async Task<ImageSource> ProvideCachedResourceAsync(Uri imageUri, CancellationToken token)
         {
-            var route = ForceSelectedTransport
-                ? imageUri != null && imageUri.IsAbsoluteUri &&
-                    (imageUri.Scheme == Uri.UriSchemeHttp || imageUri.Scheme == Uri.UriSchemeHttps)
-                    ? "forced-selected"
-                    : imageUri != null && imageUri.IsAbsoluteUri &&
-                        (imageUri.Scheme == "ms-appx" || imageUri.Scheme == "ms-appdata")
-                        ? "local-resource"
-                        : "invalid-source"
-                : SelectedNetworkTransport.IsEchEnabled ? "shared-selected" : "system-imageex";
-            LogRoute(imageUri, route);
-
             if (ForceSelectedTransport)
             {
                 if (imageUri == null || !imageUri.IsAbsoluteUri)
@@ -70,14 +59,6 @@ namespace Bangumi.Controls
                 return await base.ProvideCachedResourceAsync(imageUri, token);
 
             return await NetworkImageLoader.LoadBitmapAsync(imageUri, token, DiagnosticTag);
-        }
-
-        private void LogRoute(Uri uri, string route)
-        {
-            if (string.IsNullOrWhiteSpace(DiagnosticTag)) return;
-            var scheme = uri != null && uri.IsAbsoluteUri ? uri.Scheme : "relative";
-            var host = uri != null && uri.IsAbsoluteUri ? uri.Host : string.Empty;
-            System.Diagnostics.Debug.WriteLine($"[{DiagnosticTag}] ROUTE route={route} scheme={scheme} host={host}");
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)

@@ -38,7 +38,8 @@ namespace Bangumi.Views
         protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            (((Frame.Parent as NavigationView)?.Parent as Grid).Parent as MainPage)?.SelectPlaceholderItem("章节");
+            if (MainPage.RootPage?.IsRightContentFrame(Frame) != true)
+                MainPage.RootPage?.SelectPlaceholderItem("章节");
 
             if (int.TryParse(e.Parameter.ToString(), out _))
             {
@@ -62,7 +63,7 @@ namespace Bangumi.Views
 
         private void NavigateToDetailPage_Click(object sender, RoutedEventArgs e)
         {
-            this.Frame.Navigate(typeof(DetailPage), ViewModel.Detail);
+            MainPage.RootPage?.NavigateToDetailPage(ViewModel.Detail);
         }
 
         private void ShareMenuItem_Click(object sender, RoutedEventArgs e)

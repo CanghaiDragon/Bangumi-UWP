@@ -38,7 +38,7 @@ namespace Bangumi.Views
         {
             if (!BangumiApi.BgmOAuth.IsLogin)
             {
-                MainPage.RootPage.NavigateToPage(typeof(LoginTransportProbePage), null, new DrillInNavigationTransitionInfo());
+                await MainPage.RootPage.ShowLoginDialogAsync();
                 return;
             }
             if (ViewModel.SubjectCollection.Count == 0 && !ViewModel.IsLoading)
@@ -55,24 +55,18 @@ namespace Bangumi.Views
             {
                 ZoomedOutListView.ItemsSource = ViewModel.PageNumbers;
                 ZoomedOutListView.ItemTemplate = (DataTemplate)Resources["PageNumberZoomedOutTemplate"];
-#if DEBUG
-                Debug.WriteLine($"[Collection.PageIndex] ZOOMED_OUT_SOURCE kind=pages count={ViewModel.PageNumbers.Count} currentPage={ViewModel.SelectedPage + 1}");
-#endif
             }
             else
             {
                 ZoomedOutListView.ItemsSource = cvsGroups.View.CollectionGroups;
                 ZoomedOutListView.ItemTemplate = (DataTemplate)Resources["ZoomedOutTemplate"];
-#if DEBUG
-                Debug.WriteLine($"[Collection.PageIndex] ZOOMED_OUT_SOURCE kind=groups count={cvsGroups.View.CollectionGroups.Count}");
-#endif
             }
         }
 
         private void GridView_ItemClick(object sender, ItemClickEventArgs e)
         {
             var selectedItem = (SubjectBaseE)e.ClickedItem;
-            this.Frame.Navigate(typeof(EpisodePage), selectedItem.SubjectId, new DrillInNavigationTransitionInfo());
+            MainPage.RootPage?.NavigateToEpisodePage(selectedItem.SubjectId, Frame);
         }
 
         private async void PreviousPage_Click(object sender, RoutedEventArgs e) => await ViewModel.ChangePageAsync(-1);
@@ -95,9 +89,6 @@ namespace Bangumi.Views
         private async void CollectionSemanticZoom_ViewChangeStarted(object sender, SemanticZoomViewChangedEventArgs e)
         {
             var sourceItem = e.SourceItem?.Item;
-#if DEBUG
-            Debug.WriteLine($"[Collection.PageIndex] VIEW_CHANGE_STARTED sourceZoomedIn={e.IsSourceZoomedInView} sourceType={sourceItem?.GetType().FullName ?? "<null>"} sourceValue={sourceItem ?? "<null>"} selectedPage={ViewModel.SelectedPage + 1} pageCount={ViewModel.PageCount} updating={ViewModel.IsUpdating}");
-#endif
             if (e.IsSourceZoomedInView || !ViewModel.IsDetailView) return;
 
             var pageNumber = sourceItem is int sourcePageNumber
@@ -105,9 +96,6 @@ namespace Bangumi.Views
                 : ZoomedOutListView.SelectedItem is int selectedPageNumber ? selectedPageNumber : 0;
             if (pageNumber < 1 || pageNumber > ViewModel.PageCount)
             {
-#if DEBUG
-                Debug.WriteLine($"[Collection.PageIndex] PAGE_SELECTION_IGNORED sourceValue={sourceItem ?? "<null>"} selectedItem={ZoomedOutListView.SelectedItem ?? "<null>"} reason=page_not_resolved");
-#endif
                 return;
             }
 
@@ -116,30 +104,15 @@ namespace Bangumi.Views
             if (firstVisibleItem != null && e.DestinationItem != null)
                 e.DestinationItem.Item = firstVisibleItem;
 
-#if DEBUG
-            Debug.WriteLine($"[Collection.PageIndex] PAGE_SELECTION_RESOLVED page={pageNumber} destinationSeed={(firstVisibleItem == null ? "<none>" : firstVisibleItem.SubjectId.ToString())}");
-#endif
             var pageNavigation = ViewModel.GoToPageAsync(pageNumber);
-#if DEBUG
-            Debug.WriteLine($"[Collection.PageIndex] PAGE_NAVIGATION_STARTED page={pageNumber} selectedPage={ViewModel.SelectedPage + 1}");
-#endif
             await pageNavigation;
-#if DEBUG
-            Debug.WriteLine($"[Collection.PageIndex] PAGE_NAVIGATION_FINISHED requestedPage={pageNumber} selectedPage={ViewModel.SelectedPage + 1} pageCount={ViewModel.PageCount} zoomedIn={CollectionSemanticZoom.IsZoomedInViewActive} updating={ViewModel.IsUpdating}");
-#endif
             MainPage.RootPage.PageStatusChanged();
         }
 
         private void PageSelectionRow_Tapped(object sender, TappedRoutedEventArgs e)
         {
-#if DEBUG
-            Debug.WriteLine($"[Collection.PageIndex] ROW_TAPPED detail={ViewModel.IsDetailView} zoomedIn={CollectionSemanticZoom.IsZoomedInViewActive} selectedPage={ViewModel.SelectedPage + 1} pageCount={ViewModel.PageCount}");
-#endif
             if (ViewModel.IsDetailView)
                 CollectionSemanticZoom.IsZoomedInViewActive = false;
-#if DEBUG
-            Debug.WriteLine($"[Collection.PageIndex] ZOOM_OUT_REQUEST zoomedIn={CollectionSemanticZoom.IsZoomedInViewActive}");
-#endif
         }
 
         private void CollectionGroupAction_Tapped(object sender, TappedRoutedEventArgs e)

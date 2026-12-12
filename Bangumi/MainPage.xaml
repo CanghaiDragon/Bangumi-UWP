@@ -100,8 +100,24 @@
                     </AppBarButton>
                 </StackPanel>
             </NavigationView.PaneFooter>
-            <Frame x:Name="ContentFrame"
-                   Navigated="ContentFrame_Navigated"/>
+            <Grid x:Name="AdaptiveContentGrid"
+                  SizeChanged="AdaptiveContentGrid_SizeChanged">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="LeftContentColumn" Width="*"/>
+                    <ColumnDefinition x:Name="RightContentColumn" Width="0"/>
+                </Grid.ColumnDefinitions>
+                <Frame x:Name="ContentFrame"
+                       Grid.Column="0"
+                       Navigated="ContentFrame_Navigated"/>
+                <Border x:Name="RightContentPane"
+                        Grid.Column="1"
+                        BorderBrush="{ThemeResource SystemControlForegroundBaseLowBrush}"
+                        BorderThickness="1,0,0,0">
+                    <Frame x:Name="RightContentFrame"
+                           Visibility="Collapsed"
+                           Navigated="RightContentFrame_Navigated"/>
+                </Border>
+            </Grid>
         </NavigationView>
 
 
@@ -110,7 +126,7 @@
                                   Grid.Row="1"/>
 
         <VisualStateManager.VisualStateGroups>
-            <VisualStateGroup>
+            <VisualStateGroup x:Name="ControlSizeStates">
                 <VisualState>
                     <VisualState.StateTriggers>
                         <AdaptiveTrigger MinWindowWidth="0"/>

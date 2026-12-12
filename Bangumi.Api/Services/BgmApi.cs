@@ -11,6 +11,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -169,10 +170,9 @@ namespace Bangumi.Api.Services
             var response = await _apiTransportOverride(uri, method, headers, body);
             if (response == null)
             {
-                System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiTransport] RESPONSE_MISSING mode=ECH method={method} host={uri.Host} path={uri.AbsolutePath}");
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ApiTransport] RESPONSE_MISSING mode=ECH method={method} host={uri.Host} path={uri.AbsolutePath}");
                 throw new InvalidOperationException("The selected API transport returned no response.");
             }
-            System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiTransport] RESPONSE mode=ECH method={method} host={uri.Host} path={uri.AbsolutePath} status={response.StatusCode} bodyBytes={response.Body?.Length ?? 0}");
             if (response.StatusCode == (int)HttpStatusCode.Unauthorized)
             {
                 await _bgmOAuth.CheckToken();
@@ -203,7 +203,6 @@ namespace Bangumi.Api.Services
             var uri = new Uri(url);
             var useEch = UseEchForApi;
             var mode = useEch ? "ECH" : "System";
-            System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiJson] REQUEST_START mode={mode} host={uri.Host} path={uri.AbsolutePath}");
             try
             {
                 T result;
@@ -216,28 +215,25 @@ namespace Bangumi.Api.Services
                     var response = await SendEchApiAsync(uri, "GET", allowNotFound: allowNotFound);
                     if (allowNotFound && response.StatusCode == (int)HttpStatusCode.NotFound)
                     {
-                        System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiJson] REQUEST_NOT_FOUND mode={mode} host={uri.Host} path={uri.AbsolutePath}");
                         return default(T);
                     }
                     var json = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
                     result = JsonSerializer.Deserialize<T>(json, ReadOnlyApiJsonOptions);
                 }
-                System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiJson] REQUEST_SUCCESS mode={mode} host={uri.Host} path={uri.AbsolutePath} resolved={!ReferenceEquals(result, null)}");
                 return result;
             }
             catch (FlurlHttpException exception)
             {
                 if (allowNotFound && exception.StatusCode == (int)HttpStatusCode.NotFound)
                 {
-                    System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiJson] REQUEST_NOT_FOUND mode={mode} host={uri.Host} path={uri.AbsolutePath}");
                     return default(T);
                 }
-                System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiJson] REQUEST_FAILED mode={mode} host={uri.Host} path={uri.AbsolutePath} type={exception.GetType().Name} status={exception.StatusCode?.ToString() ?? "unknown"}");
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ApiJson] REQUEST_FAILED mode={mode} host={uri.Host} path={uri.AbsolutePath} type={exception.GetType().Name} status={exception.StatusCode?.ToString() ?? "unknown"}");
                 throw;
             }
             catch (Exception exception)
             {
-                System.Diagnostics.Debug.WriteLine($"[Bangumi.ApiJson] REQUEST_FAILED mode={mode} host={uri.Host} path={uri.AbsolutePath} type={exception.GetType().Name}");
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ApiJson] REQUEST_FAILED mode={mode} host={uri.Host} path={uri.AbsolutePath} type={exception.GetType().Name}");
                 throw;
             }
         }
@@ -344,6 +340,13 @@ namespace Bangumi.Api.Services
             return await FetchCollectionsPageAsync(user.UserName, subjectType, status, offset, limit);
         }
 
+        public Task<Collection> Collections(string username, SubjectType subjectType, CollectionStatusType status, int offset, int limit)
+        {
+            if (string.IsNullOrWhiteSpace(username))
+                throw new ArgumentException("A Bangumi username is required.", nameof(username));
+            return FetchCollectionsPageAsync(username, subjectType, status, offset, limit);
+        }
+
         public async Task<UserProfileHtml> UserProfile(string username)
         {
             if (string.IsNullOrWhiteSpace(username))
@@ -352,13 +355,171 @@ namespace Bangumi.Api.Services
             }
 
             var uri = new Uri($"https://bgm.tv/user/{Uri.EscapeDataString(username)}");
-            Bangumi.Api.Common.DebugOutput.WriteLine("[TimeMachine.Profile] HTML_REQUEST_START host=bgm.tv");
             var html = await GetPublicHtmlAsync(uri, "TimeMachine.Profile");
 
             var profile = UserProfileHtmlParser.Parse(html);
-            Bangumi.Api.Common.DebugOutput.WriteLine(
-                $"[TimeMachine.Profile] HTML_PARSE_SUCCESS introChars={profile.Introduction.Length} statsTypes={profile.Statistics.Count}");
             return profile;
+        }
+
+        public async Task<List<PublicTimelineEntry>> PublicTimeline(PublicTimelineScope scope = PublicTimelineScope.All, int page = 1)
+        {
+            if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
+            var loggedInScope = scope == PublicTimelineScope.Friends || scope == PublicTimelineScope.Self;
+            if (loggedInScope && (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null))
+                throw new InvalidOperationException("请先登录 Bangumi 账号后查看好友或自己的时间胶囊。");
+
+            string username = null;
+            if (scope == PublicTimelineScope.Self)
+            {
+                var user = await User();
+                username = user?.UserName;
+                if (string.IsNullOrWhiteSpace(username))
+                    throw new InvalidOperationException("无法读取当前账号的 Bangumi 用户名。");
+            }
+
+            var uri = scope == PublicTimelineScope.Self
+                ? new Uri($"https://bgm.tv/user/{Uri.EscapeDataString(username)}/timeline?type=all&page={page}&ajax=1")
+                : new Uri($"https://bgm.tv/timeline?type=all&page={page}");
+            var logPrefix = "Timeline." + scope;
+            var html = loggedInScope
+                ? await GetAuthenticatedHtmlAsync(uri, logPrefix)
+                : await GetPublicHtmlAsync(uri, logPrefix);
+            var entries = PublicTimelineHtmlParser.Parse(html, page, out var reactionDiagnostics);
+            var parsedComments = entries.Count(entry => !string.IsNullOrWhiteSpace(entry.Comment));
+            var parsedReplyBodies = entries.Count(entry => !string.IsNullOrWhiteSpace(entry.ReplyContent));
+            var parsedReplyLinks = entries.Count(entry => !string.IsNullOrWhiteSpace(entry.ReplyCount));
+            var parsedReactionRows = entries.Count(entry => entry.Reactions != null && entry.Reactions.Count > 0);
+            var parsedReactionItems = entries.Sum(entry => entry.Reactions?.Count ?? 0);
+            var replyDiagnostics = $"[{logPrefix}] REPLIES page={page} {PublicTimelineHtmlParser.GetReplySourceSummary(html)} parsedComments={parsedComments} parsedReplyBodies={parsedReplyBodies} parsedReplyLinks={parsedReplyLinks} canReply={entries.Count(entry => entry.CanReply)} canLike={entries.Count(entry => entry.CanLike)}";
+            var reactionLog = $"[{logPrefix}] REACTIONS page={page} {reactionDiagnostics} parsedRows={parsedReactionRows} parsedItems={parsedReactionItems}";
+#if DEBUG && !BANGUMI_DEBUG_OUTPUT
+            System.Diagnostics.Debug.WriteLine(replyDiagnostics);
+            System.Diagnostics.Debug.WriteLine(reactionLog);
+#endif
+            Bangumi.Api.Common.DebugOutput.WriteLine(replyDiagnostics);
+            Bangumi.Api.Common.DebugOutput.WriteLine(reactionLog);
+            return entries;
+        }
+
+        public async Task<bool> ReplyToTimeline(PublicTimelineEntry entry, string content)
+        {
+            return await ReplyToTimeline(entry, content, (PublicTimelineReply)null);
+        }
+
+        public async Task<List<PublicTimelineReply>> TimelineReplies(PublicTimelineEntry entry)
+        {
+            if (entry == null || string.IsNullOrWhiteSpace(entry.ReplyUrl) ||
+                !Uri.TryCreate(entry.ReplyUrl, UriKind.Absolute, out var uri) ||
+                !string.Equals(uri.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("这条动态没有可用的回复页面地址，请刷新时间胶囊后重试。", nameof(entry));
+
+            var html = await GetPublicHtmlAsync(uri, "Timeline.Replies");
+            var replies = PublicTimelineHtmlParser.ParseTimelineReplies(html);
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Replies] FETCHED count={replies.Count} expected={entry.ReplyCount}");
+            return replies;
+        }
+
+        public async Task<bool> ReplyToTimeline(PublicTimelineEntry entry, string content, PublicTimelineReply replyTo)
+        {
+            if (entry == null || !long.TryParse(entry.TimelineId, out var timelineId) || timelineId <= 0)
+                throw new ArgumentException("这条动态缺少有效的编号，无法回复。", nameof(entry));
+            if (string.IsNullOrWhiteSpace(content))
+                throw new ArgumentException("评论内容不能为空。", nameof(content));
+
+            var formHash = await GetTimelineActionFormHashAsync();
+            var uri = new Uri($"https://bgm.tv/timeline/{timelineId}/new_reply?ajax=1");
+            var replyContent = content.Trim();
+            if (replyTo != null)
+            {
+                var userId = (replyTo.UserId ?? string.Empty).Trim();
+                if (!Regex.IsMatch(userId, @"\A[A-Za-z0-9_-]+\z"))
+                    throw new InvalidOperationException("无法确认这条回复作者的 Bangumi 用户 ID，已取消 @ 提及以避免发错对象。");
+
+                // Convert the visible @id prefix to Bangumi's explicit user BBCode mention.
+                var atPrefix = "@" + userId;
+                if (Regex.IsMatch(replyContent, "^" + Regex.Escape(atPrefix) + "(?:\\s|$)", RegexOptions.IgnoreCase))
+                    replyContent = replyContent.Substring(atPrefix.Length).TrimStart();
+                var mention = "[user=" + userId + "]" + (replyTo.UserName ?? userId).Replace("[", "(").Replace("]", ")") + "[/user]";
+                if (!replyContent.StartsWith("[user=" + userId + "]", StringComparison.OrdinalIgnoreCase))
+                    replyContent = mention + (replyContent.Length == 0 ? string.Empty : " " + replyContent);
+            }
+            var body = await EncodeFormAsync(new[]
+            {
+                new KeyValuePair<string, string>("content", replyContent),
+                new KeyValuePair<string, string>("formhash", formHash),
+                new KeyValuePair<string, string>("submit", "submit")
+            });
+            var response = await SendAuthenticatedTimelineActionAsync(uri, "POST", body,
+                "https://bgm.tv/timeline", "Timeline.Reply");
+            return ValidateTimelineActionResponse(response, "评论未能发送。");
+        }
+
+        public async Task<bool> LikeTimeline(PublicTimelineEntry entry, string value)
+        {
+            if (entry == null || !long.TryParse(entry.LikeMainId, out var timelineId) || timelineId <= 0)
+                throw new ArgumentException("这条动态缺少有效的编号，无法发表情。", nameof(entry));
+            if (!long.TryParse(entry.LikeRelatedId, out var relatedId) || relatedId <= 0)
+                throw new InvalidOperationException("这条动态没有可用的表情关联编号，请刷新时间胶囊后重试。");
+            if (!new[] { "0", "104", "54", "140", "122", "90", "88", "80" }.Contains(value))
+                throw new ArgumentException("不支持此表情。", nameof(value));
+
+            var formHash = await GetTimelineActionFormHashAsync();
+            var uri = new Uri("https://bgm.tv/like?type=40&main_id=" + timelineId + "&id=" + relatedId +
+                "&value=" + Uri.EscapeDataString(value) + "&gh=" + Uri.EscapeDataString(formHash) + "&ajax=1");
+            var response = await SendAuthenticatedTimelineActionAsync(uri, "POST", null,
+                "https://bgm.tv/timeline", "Timeline.Like");
+            return ValidateTimelineActionResponse(response, "表情未能发送。");
+        }
+
+        private async Task<string> GetTimelineActionFormHashAsync()
+        {
+            var uri = new Uri("https://bgm.tv/timeline?type=say");
+            var response = await SendAuthenticatedTimelineActionAsync(uri, "GET", null,
+                "https://bgm.tv/timeline", "Timeline.FormHash");
+            if (response.StatusCode < 200 || response.StatusCode > 299)
+                throw new HttpRequestException($"获取时间胶囊操作凭证失败，HTTP {response.StatusCode}。");
+            var formHash = PublicTimelineHtmlParser.ParseFormHash(Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>()));
+            if (string.IsNullOrWhiteSpace(formHash))
+                throw new InvalidOperationException("网页没有返回操作凭证，请重新登录后再试。");
+            return formHash;
+        }
+
+        private async Task<ApiTransportResponse> SendAuthenticatedTimelineActionAsync(
+            Uri uri, string method, byte[] body, string referer, string logPrefix)
+        {
+            if (_authenticatedHtmlTransportOverride == null)
+                throw new InvalidOperationException("请先通过新版登录完成网站登录和授权，才能评论或发表情。");
+
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Accept"] = "application/json, text/javascript, */*; q=0.01",
+                ["Referer"] = referer
+            };
+            if (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
+            {
+                headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8";
+                headers["Origin"] = "https://bgm.tv";
+                headers["X-Requested-With"] = "XMLHttpRequest";
+            }
+
+            var response = await _authenticatedHtmlTransportOverride(uri, method, headers, body);
+            if (response == null) throw new InvalidOperationException("时间胶囊操作没有收到服务器响应。");
+            return response;
+        }
+
+        private static bool ValidateTimelineActionResponse(ApiTransportResponse response, string failureMessage)
+        {
+            if (response == null || response.StatusCode < 200 || response.StatusCode > 299)
+                throw new HttpRequestException($"{failureMessage} HTTP {response?.StatusCode ?? 0}。");
+
+            var body = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+            var status = Regex.Match(body, "\\\"status\\\"\\s*:\\s*\\\"(?<value>[^\\\"]+)\\\"",
+                RegexOptions.IgnoreCase);
+            if (status.Success && !string.Equals(status.Groups["value"].Value, "ok", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(failureMessage);
+            if (Regex.IsMatch(body, "<form[^>]+(?:id|action)=[\\\"'](?:login|/login)", RegexOptions.IgnoreCase))
+                throw new InvalidOperationException("网站登录会话已失效，请重新登录后重试。");
+            return true;
         }
 
         public async Task<List<UserFriend>> UserFriends(string userId)
@@ -367,16 +528,8 @@ namespace Bangumi.Api.Services
                 throw new ArgumentException("A Bangumi user identifier is required.", nameof(userId));
 
             var uri = new Uri($"https://bgm.tv/user/{Uri.EscapeDataString(userId)}/friends");
-            Bangumi.Api.Common.DebugOutput.WriteLine("[Friends] HTML_REQUEST_START host=bgm.tv");
             var html = await GetPublicHtmlAsync(uri, "Friends");
-            var friends = UserFriendsHtmlParser.Parse(html, out var diagnostics);
-#if DEBUG && !BANGUMI_DEBUG_OUTPUT
-            System.Diagnostics.Debug.WriteLine(
-                $"[Friends] HTML_PARSE_SUCCESS rows={diagnostics.RowCount} friends={diagnostics.FriendCount} avatarTags={diagnostics.AvatarTagCount} styleAttrs={diagnostics.StyleAttributeCount} cssUrls={diagnostics.CssUrlCount} validAvatarUrls={diagnostics.ValidAvatarUrlCount} missingOrInvalidAvatarUrls={diagnostics.MissingOrInvalidAvatarUrlCount}");
-#endif
-            Bangumi.Api.Common.DebugOutput.WriteLine(
-                $"[Friends] HTML_PARSE_SUCCESS rows={diagnostics.RowCount} friends={diagnostics.FriendCount} avatarTags={diagnostics.AvatarTagCount} styleAttrs={diagnostics.StyleAttributeCount} cssUrls={diagnostics.CssUrlCount} validAvatarUrls={diagnostics.ValidAvatarUrlCount} missingOrInvalidAvatarUrls={diagnostics.MissingOrInvalidAvatarUrlCount}");
-            return friends;
+            return UserFriendsHtmlParser.Parse(html, out _);
         }
 
         private async Task<string> GetPublicHtmlAsync(Uri uri, string logPrefix)
@@ -396,7 +549,6 @@ namespace Bangumi.Api.Services
                     if (response == null || response.StatusCode < 200 || response.StatusCode > 299)
                     {
                         var statusCode = response?.StatusCode ?? 0;
-                        Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] HTML_REQUEST_FAILED status={statusCode}");
                         throw new HttpRequestException($"Bangumi public page request failed with HTTP {statusCode}.");
                     }
                     html = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
@@ -406,12 +558,39 @@ namespace Bangumi.Api.Services
                     throw new InvalidOperationException("A selected transport is required for public Bangumi HTML requests.");
                 }
 
-                Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] HTML_REQUEST_SUCCESS");
                 return html;
             }
             catch (Exception ex)
             {
                 Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] HTML_REQUEST_EXCEPTION type={ex.GetType().Name}");
+                throw;
+            }
+        }
+
+        private async Task<string> GetAuthenticatedHtmlAsync(Uri uri, string logPrefix)
+        {
+            if (_authenticatedHtmlTransportOverride == null)
+                throw new InvalidOperationException("请先在账户菜单的“登录并授权”页完成网站登录。");
+
+            try
+            {
+                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Accept"] = "text/html,application/xhtml+xml"
+                };
+                var response = await _authenticatedHtmlTransportOverride(uri, "GET", headers, null);
+                if (response == null || response.StatusCode < 200 || response.StatusCode > 299)
+                {
+                    var statusCode = response?.StatusCode ?? 0;
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] AUTHENTICATED_HTML_REQUEST_FAILED status={statusCode}");
+                    throw new HttpRequestException($"Bangumi authenticated timeline request failed with HTTP {statusCode}.");
+                }
+
+                return Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] AUTHENTICATED_HTML_REQUEST_EXCEPTION type={ex.GetType().Name}");
                 throw;
             }
         }
@@ -423,7 +602,6 @@ namespace Bangumi.Api.Services
 
             try
             {
-                Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] REQUEST_START host={uri.Host}");
                 var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["User-Agent"] = "Bangumi UWP",
@@ -433,13 +611,11 @@ namespace Bangumi.Api.Services
                 if (response == null || response.StatusCode < 200 || response.StatusCode > 299)
                 {
                     var statusCode = response?.StatusCode ?? 0;
-                    Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] REQUEST_FAILED status={statusCode}");
                     throw new HttpRequestException($"Bangumi public API request failed with HTTP {statusCode}.");
                 }
 
                 var json = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
                 var result = JsonSerializer.Deserialize<T>(json, ReadOnlyApiJsonOptions);
-                Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] REQUEST_SUCCESS resolved={result != null}");
                 return result;
             }
             catch (Exception ex)
@@ -727,22 +903,8 @@ namespace Bangumi.Api.Services
         public async Task<List<SubjectTag>> SubjectTags(string subjectId)
         {
             var uri = new Uri($"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}");
-            Bangumi.Api.Common.DebugOutput.WriteLine(
-                $"[Collection.Tags] REQUEST_START mode={(UseEchForApi ? "ECH" : "System")} host={uri.Host}");
-            try
-            {
-                var subject = await GetReadOnlyJsonAsync<V0Subject>(uri.ToString());
-                var tags = subject?.Tags ?? new List<SubjectTag>();
-                Bangumi.Api.Common.DebugOutput.WriteLine(
-                    $"[Collection.Tags] REQUEST_SUCCESS count={tags.Count}");
-                return tags;
-            }
-            catch (Exception ex)
-            {
-                Bangumi.Api.Common.DebugOutput.WriteLine(
-                    $"[Collection.Tags] REQUEST_FAILED type={ex.GetType().Name}");
-                throw;
-            }
+            var subject = await GetReadOnlyJsonAsync<V0Subject>(uri.ToString());
+            return subject?.Tags ?? new List<SubjectTag>();
         }
 
         /// <summary>
@@ -770,8 +932,6 @@ namespace Bangumi.Api.Services
                 return cached.Tags.Select(CloneTag).ToList();
             }
 
-            Bangumi.Api.Common.DebugOutput.WriteLine(
-                $"[Collection.MyTags] REQUEST_START mode={(UseEchForApi ? "ECH" : "System")} subjectType={(int)subjectType}");
             var cacheVersion = Interlocked.Read(ref _userTagsCacheVersion);
             try
             {
@@ -783,7 +943,6 @@ namespace Bangumi.Api.Services
                 if (response == null || response.StatusCode < 200 || response.StatusCode > 299)
                 {
                     var status = response?.StatusCode ?? 0;
-                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Collection.MyTags] HTML_REQUEST_FAILED status={status}");
                     throw new HttpRequestException($"Bangumi authenticated tag page failed with HTTP {status}.");
                 }
 
@@ -800,8 +959,6 @@ namespace Bangumi.Api.Services
                         Tags = tags.Select(CloneTag).ToList()
                     };
                 }
-                Bangumi.Api.Common.DebugOutput.WriteLine(
-                    $"[Collection.MyTags] HTML_PARSE_SUCCESS subjectType={(int)subjectType} tags={tags.Count}");
                 return tags;
             }
             catch (Exception ex)

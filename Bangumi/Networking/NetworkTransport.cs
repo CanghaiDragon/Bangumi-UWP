@@ -87,6 +87,7 @@ namespace Bangumi.Networking
             public CancellationTokenSource Cancellation { get; } = new CancellationTokenSource();
             public Task<byte[]> Task { get; set; }
             public int Subscribers { get; set; }
+            public int FailureLogged;
         }
 
         private static readonly object DownloadsLock = new object();
@@ -97,14 +98,10 @@ namespace Bangumi.Networking
             if (uri == null) throw new ArgumentNullException(nameof(uri));
             if (!SelectedNetworkTransport.IsEchEnabled)
             {
-                if (!string.IsNullOrWhiteSpace(diagnosticTag))
-                    Debug.WriteLine($"[{diagnosticTag}] REQUEST_ROUTE route=system-imageex");
                 return new BitmapImage { UriSource = uri };
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (!string.IsNullOrWhiteSpace(diagnosticTag))
-                Debug.WriteLine($"[{diagnosticTag}] REQUEST_START mode=ECH host={uri.Host}");
             var key = uri.AbsoluteUri;
             SharedImageDownload download;
             lock (DownloadsLock)
@@ -128,20 +125,16 @@ namespace Bangumi.Networking
             {
                 var bytes = await AwaitWithCancellation(download.Task, cancellationToken);
                 var image = await CreateBitmapAsync(bytes);
-                if (!string.IsNullOrWhiteSpace(diagnosticTag))
-                    Debug.WriteLine($"[{diagnosticTag}] REQUEST_SUCCESS bytes={bytes.Length}");
                 return image;
             }
             catch (OperationCanceledException)
             {
-                if (!string.IsNullOrWhiteSpace(diagnosticTag))
-                    Debug.WriteLine($"[{diagnosticTag}] REQUEST_CANCELED");
                 throw;
             }
             catch (Exception ex)
             {
-                if (!string.IsNullOrWhiteSpace(diagnosticTag))
-                    Debug.WriteLine($"[{diagnosticTag}] REQUEST_FAILED type={ex.GetType().Name}");
+                if (System.Threading.Interlocked.Exchange(ref download.FailureLogged, 1) == 0 && !string.IsNullOrWhiteSpace(diagnosticTag))
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[{diagnosticTag}] IMAGE_REQUEST_FAILED host={uri.Host} type={ex.GetType().Name}");
                 throw;
             }
             finally
@@ -165,30 +158,28 @@ namespace Bangumi.Networking
             var invalidReason = GetInvalidImageUriReason(uri);
             if (invalidReason != null)
             {
-                if (!string.IsNullOrWhiteSpace(diagnosticTag))
-                    Debug.WriteLine($"[{diagnosticTag}] SOURCE_INVALID reason={invalidReason}");
                 if (System.Threading.Interlocked.Exchange(ref _invalidImageSourceLogged, 1) == 0)
-                    Debug.WriteLine($"[Image.Transport] SOURCE_INVALID reason={invalidReason}; further invalid avatar sources are summarized by [Friends] parser counts.");
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Image.Transport] SOURCE_INVALID reason={invalidReason}; further invalid avatar sources are suppressed.");
                 return null;
             }
             cancellationToken.ThrowIfCancellationRequested();
-            if (!string.IsNullOrWhiteSpace(diagnosticTag))
-                Debug.WriteLine($"[{diagnosticTag}] REQUEST_START mode={(SelectedNetworkTransport.IsEchEnabled ? "ECH" : "System")} host={uri.Host}");
             try
             {
                 var bytes = await DownloadImageBytesAsync(uri, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 var image = await CreateBitmapAsync(bytes);
-                if (!string.IsNullOrWhiteSpace(diagnosticTag))
-                    Debug.WriteLine($"[{diagnosticTag}] REQUEST_SUCCESS bytes={bytes.Length}");
                 return image;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
                 if (!string.IsNullOrWhiteSpace(diagnosticTag))
-                    Debug.WriteLine($"[{diagnosticTag}] REQUEST_FAILED type={ex.GetType().Name}");
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[{diagnosticTag}] IMAGE_REQUEST_FAILED host={uri.Host} type={ex.GetType().Name}");
                 else
-                    Debug.WriteLine($"[Image.Transport] REQUEST_FAILED host={uri.Host} type={ex.GetType().Name}");
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Image.Transport] IMAGE_REQUEST_FAILED host={uri.Host} type={ex.GetType().Name}");
                 throw;
             }
         }
@@ -347,7 +338,6 @@ namespace Bangumi.Networking
             var category = request.Category == NetworkRequestCategory.Image ? "image" : "api";
             var slots = request.Category == NetworkRequestCategory.Image ? ImageRequestSlots : ApiRequestSlots;
             var slotLimit = request.Category == NetworkRequestCategory.Image ? 4 : 2;
-            Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] START category={category} {request.Method} {request.Uri.GetLeftPart(UriPartial.Path)}");
             var queueTimeout = request.Timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(30) : request.Timeout;
             if (queueTimeout > TimeSpan.FromSeconds(300)) queueTimeout = TimeSpan.FromSeconds(300);
             var queueTimer = Stopwatch.StartNew();
@@ -370,15 +360,14 @@ namespace Bangumi.Networking
                 }
             }
             queueTimer.Stop();
-            var slotTimer = Stopwatch.StartNew();
-            Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] QUEUE_WAIT_MS={queueTimer.ElapsedMilliseconds} category={category} slot_limit={slotLimit}");
+            if (queueTimer.ElapsedMilliseconds >= 250)
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] SLOW_QUEUE_WAIT category={category} wait_ms={queueTimer.ElapsedMilliseconds} slot_limit={slotLimit}");
             try
             {
                 return await SendEchCoreAsync(request, cancellationToken, totalTimer, diagnosticId).ConfigureAwait(false);
             }
             finally
             {
-                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] SLOT_HELD_ELAPSED_MS={slotTimer.ElapsedMilliseconds} category={category}");
                 slots.Release();
             }
         }
@@ -406,14 +395,10 @@ namespace Bangumi.Networking
                 var jsonText = await SendNativeAttemptAsync(native, request, requestMethod, headers, bodyBuffer, attemptTimeoutTicks, excludedIp, cancellationToken, diagnosticId, totalTimer).ConfigureAwait(false);
                 if (cancellationToken.IsCancellationRequested)
                 {
-                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] CANCELED by caller. CSHARP_TOTAL_ELAPSED_MS={totalTimer.ElapsedMilliseconds}");
                     cancellationToken.ThrowIfCancellationRequested();
                 }
                 var result = JsonObject.Parse(jsonText);
-                WriteNativeEchLogs(result, diagnosticId);
                 var succeeded = result.GetNamedBoolean("ok", false);
-                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] END ok={succeeded}" +
-                    (succeeded ? string.Empty : " error=" + result.GetNamedString("error", "Native ECH request failed.")));
                 if (!succeeded)
                 {
                     var hresult = unchecked((uint)result.GetNamedNumber("hresult", 0));
@@ -428,6 +413,7 @@ namespace Bangumi.Networking
                         Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] RETRY read failure via alternate IP; previous IP={failedIp}");
                         continue;
                     }
+                    WriteNativeEchLogs(result, diagnosticId);
                     Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] FAILURE phase={phase} HRESULT=0x{hresult:X8} Win32Error={win32Error} canceled={canceled} elapsedMs={elapsedMs:0}");
                     Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] CSHARP_TOTAL_ELAPSED_MS={totalTimer.ElapsedMilliseconds}");
                     throw new InvalidOperationException(result.GetNamedString("error", "Native ECH request failed."));
@@ -439,7 +425,8 @@ namespace Bangumi.Networking
                 var responseBody = encodedBody.Length == 0
                     ? Array.Empty<byte>()
                     : BufferToBytes(CryptographicBuffer.DecodeFromBase64String(encodedBody));
-                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] CSHARP_TOTAL_ELAPSED_MS={totalTimer.ElapsedMilliseconds}");
+                if (totalTimer.ElapsedMilliseconds >= 3000)
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] SLOW_SUCCESS category={(request.Category == NetworkRequestCategory.Image ? "image" : "api")} host={request.Uri.Host} path={request.Uri.AbsolutePath} elapsed_ms={totalTimer.ElapsedMilliseconds}");
                 return new NetworkResponse
                 {
                     StatusCode = (int)result.GetNamedNumber("statusCode"),
@@ -461,12 +448,11 @@ namespace Bangumi.Networking
                 }
                 catch (OperationCanceledException)
                 {
-                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] CANCELED by caller. CSHARP_TOTAL_ELAPSED_MS={totalTimer.ElapsedMilliseconds}");
                     throw;
                 }
                 catch (Exception exception)
                 {
-                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] Native operation threw: {exception} CSHARP_TOTAL_ELAPSED_MS={totalTimer.ElapsedMilliseconds}");
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] NATIVE_OPERATION_FAILED type={exception.GetType().Name} HRESULT=0x{exception.HResult:X8} CSHARP_TOTAL_ELAPSED_MS={totalTimer.ElapsedMilliseconds}");
                     throw;
                 }
             }
@@ -493,7 +479,6 @@ namespace Bangumi.Networking
                     return;
                 }
                 var logs = result.GetNamedArray("logs");
-                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] Native transport returned {logs.Count} log entries.");
                 foreach (var entry in logs)
                 {
                     Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ECH:{diagnosticId}] {entry.GetString()}");
