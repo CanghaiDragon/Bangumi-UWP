@@ -10,6 +10,10 @@ namespace Bangumi.Api.Services
         Task<User> User(int userId);
         Task<User> User(string userId);
         Task<List<UserFriend>> UserFriends(string userId);
+        Task<List<UserBlogEntry>> UserBlogs(string username, int page = 1);
+        Task<UserBlogDetail> UserBlog(int blogId, bool useWebsiteSession = false);
+        Task<bool> ReplyToBlog(int blogId, string content, string formHash);
+        Task<bool> LikeBlogReply(int blogId, string floorId, string value, string formHash);
         Task<List<Watching>> Watching();
         Task<CollectionE> Collections(SubjectType subjectType);
         Task<CollectionE> Collections(SubjectType subjectType, bool refresh);

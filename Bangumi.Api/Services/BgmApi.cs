@@ -546,6 +546,80 @@ namespace Bangumi.Api.Services
             return UserFriendsHtmlParser.Parse(html, out _);
         }
 
+        public async Task<List<UserBlogEntry>> UserBlogs(string username, int page = 1)
+        {
+            if (string.IsNullOrWhiteSpace(username))
+                throw new ArgumentException("A Bangumi username is required.", nameof(username));
+            if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
+
+            var uri = new Uri($"https://bgm.tv/user/{Uri.EscapeDataString(username)}/blog?page={page}");
+            var html = await GetPublicHtmlAsync(uri, "UserBlogs");
+            return UserBlogsHtmlParser.Parse(html);
+        }
+
+        public async Task<UserBlogDetail> UserBlog(int blogId, bool useWebsiteSession = false)
+        {
+            if (blogId <= 0) throw new ArgumentOutOfRangeException(nameof(blogId));
+            var uri = new Uri($"https://bgm.tv/blog/{blogId}");
+            var html = useWebsiteSession
+                ? await GetAuthenticatedHtmlAsync(uri, "UserBlog.Detail")
+                : await GetPublicHtmlAsync(uri, "UserBlog.Detail");
+            var detail = UserBlogsHtmlParser.ParseDetail(html, blogId);
+            detail.CanInteract = useWebsiteSession;
+            foreach (var reply in detail.Replies)
+            {
+                reply.CanInteract = useWebsiteSession;
+                foreach (var reaction in reply.Reactions)
+                    reaction.CanInteract = useWebsiteSession;
+            }
+            return detail;
+        }
+
+        public async Task<bool> ReplyToBlog(int blogId, string content, string formHash)
+        {
+            if (blogId <= 0) throw new ArgumentOutOfRangeException(nameof(blogId));
+            if (string.IsNullOrWhiteSpace(content)) throw new ArgumentException("吐槽内容不能为空。", nameof(content));
+            formHash = await EnsureBlogFormHashAsync(blogId, formHash);
+            var uri = new Uri($"https://bgm.tv/blog/entry/{blogId}/new_reply?ajax=1");
+            var body = await EncodeFormAsync(new[]
+            {
+                new KeyValuePair<string, string>("content", content.Trim()),
+                new KeyValuePair<string, string>("related_photo", "0"),
+                new KeyValuePair<string, string>("lastview", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString()),
+                new KeyValuePair<string, string>("formhash", formHash),
+                new KeyValuePair<string, string>("submit", "submit")
+            });
+            var response = await SendAuthenticatedTimelineActionAsync(uri, "POST", body,
+                $"https://bgm.tv/blog/{blogId}", "UserBlog.Reply");
+            return ValidateTimelineActionResponse(response, "日志吐槽发送失败。");
+        }
+
+        public async Task<bool> LikeBlogReply(int blogId, string floorId, string value, string formHash)
+        {
+            if (blogId <= 0) throw new ArgumentOutOfRangeException(nameof(blogId));
+            if (!long.TryParse(floorId, out var floor) || floor <= 0)
+                throw new ArgumentException("日志回复缺少有效楼层编号。", nameof(floorId));
+            if (!new[] { "0", "104", "54", "140", "122", "90", "88", "80" }.Contains(value))
+                throw new ArgumentException("不支持此 Bangumi 表情。", nameof(value));
+            formHash = await EnsureBlogFormHashAsync(blogId, formHash);
+            var uri = new Uri("https://bgm.tv/like?type=8&main_id=" + blogId + "&id=" + floor +
+                "&value=" + Uri.EscapeDataString(value) + "&gh=" + Uri.EscapeDataString(formHash) + "&ajax=1");
+            var response = await SendAuthenticatedTimelineActionAsync(uri, "POST", null,
+                $"https://bgm.tv/blog/{blogId}", "UserBlog.Like");
+            return ValidateTimelineActionResponse(response, "表情操作失败。");
+        }
+
+        private async Task<string> EnsureBlogFormHashAsync(int blogId, string formHash)
+        {
+            if (!string.IsNullOrWhiteSpace(formHash)) return formHash;
+            var uri = new Uri($"https://bgm.tv/blog/{blogId}");
+            var html = await GetAuthenticatedHtmlAsync(uri, "UserBlog.FormHash");
+            formHash = PublicTimelineHtmlParser.ParseFormHash(html);
+            if (string.IsNullOrWhiteSpace(formHash))
+                throw new InvalidOperationException("日志页面未提供操作凭证，请重新登录后重试。");
+            return formHash;
+        }
+
         private async Task<string> GetPublicHtmlAsync(Uri uri, string logPrefix)
         {
             try
@@ -639,6 +713,43 @@ namespace Bangumi.Api.Services
             }
         }
 
+        private async Task<T> GetAuthenticatedApiJsonAsync<T>(Uri uri, string logPrefix)
+        {
+            if (_apiTransportOverride == null)
+                throw new InvalidOperationException("A selected transport is required for authenticated Bangumi API requests.");
+            if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
+                throw new InvalidOperationException("An authenticated Bangumi session is required for this request.");
+
+            try
+            {
+                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["User-Agent"] = "Bangumi UWP",
+                    ["Accept"] = "application/json",
+                    ["Authorization"] = $"Bearer {_bgmOAuth.MyToken.Token}"
+                };
+                var response = await _apiTransportOverride(uri, "GET", headers, null);
+                if (response == null)
+                    throw new InvalidOperationException("Bangumi API returned no response.");
+                if (response.StatusCode == (int)HttpStatusCode.Unauthorized)
+                {
+                    await _bgmOAuth.CheckToken();
+                    throw new BgmTokenRefreshedException("Token refreshed.");
+                }
+                if (response.StatusCode < 200 || response.StatusCode > 299)
+                    throw new HttpRequestException($"Bangumi API request failed with HTTP {response.StatusCode}.");
+
+                return JsonSerializer.Deserialize<T>(
+                    Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>()), ReadOnlyApiJsonOptions);
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[{logPrefix}] AUTHENTICATED_JSON_FAILED host={uri.Host} path={uri.AbsolutePath} type={ex.GetType().Name}");
+                throw;
+            }
+        }
+
         private async Task<Collection> FetchCollectionsPageAsync(string username, SubjectType subjectType, CollectionStatusType status, int offset, int limit)
         {
             var url = $"https://api.bgm.tv/v0/users/{Uri.EscapeDataString(username)}/collections"
@@ -700,7 +811,8 @@ namespace Bangumi.Api.Services
             var relatedCharactersTask = GetReadOnlyJsonAsync<List<V0RelatedCharacter>>(
                 $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}/characters");
             var episodesTask = GetAllEpisodesAsync(subjectId);
-            await Task.WhenAll(relatedPersonsTask, relatedCharactersTask, episodesTask);
+            var relatedBlogsTask = GetRelatedBlogsAsync(subjectId);
+            await Task.WhenAll(relatedPersonsTask, relatedCharactersTask, episodesTask, relatedBlogsTask);
 
             var relatedPersons = relatedPersonsTask.Result ?? new List<V0RelatedPerson>();
             var relatedCharacters = relatedCharactersTask.Result ?? new List<V0RelatedCharacter>();
@@ -721,6 +833,7 @@ namespace Bangumi.Api.Services
                 Collection = dto.Collection,
                 Tags = dto.Tags ?? new List<SubjectTag>(),
                 Eps = episodesTask.Result,
+                Blogs = relatedBlogsTask.Result,
                 Staff = relatedPersons.Count == 0 ? null : relatedPersons.Select(person => new Person
                 {
                     Id = person.Id,
@@ -782,6 +895,84 @@ namespace Bangumi.Api.Services
                 }
             }
             return _bgmCache.UpdateSubject(subjectId, result);
+        }
+
+        private async Task<List<Blog>> GetRelatedBlogsAsync(string subjectId)
+        {
+            var uri = new Uri($"{HOST}/subject/{Uri.EscapeDataString(subjectId)}?responseGroup=large");
+            List<Blog> blogs = null;
+            try
+            {
+                // The legacy large subject response still exposes the website's related blog comments.
+                // An authenticated API request applies the account's Bangumi R18 permission.
+                // Anonymous reads retain the public endpoint behavior for ordinary subjects.
+                var legacySubject = _bgmOAuth.IsLogin
+                    ? await GetAuthenticatedApiJsonAsync<SubjectLarge>(uri, "Subject.RelatedBlogs")
+                    : await GetPublicJsonAsync<SubjectLarge>(uri, "Subject.RelatedBlogs");
+                blogs = legacySubject?.Blogs;
+            }
+            catch (Exception apiException)
+            {
+                // Keep the website reviews fallback available when the legacy endpoint rejects
+                // restricted subjects or returns an incomplete response.
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.RelatedBlogs] API_FAILED subjectId={subjectId} type={apiException.GetType().Name}");
+            }
+
+            // Android falls back to the website's subject reviews page when the legacy API
+            // omits its blog list. This page is also the source for restricted/R18 reviews.
+            if (blogs == null || blogs.Count == 0)
+            {
+                var reviewsUri = new Uri($"https://bgm.tv/subject/{Uri.EscapeDataString(subjectId)}/reviews/1.html");
+                try
+                {
+                    string html;
+                    if (_bgmOAuth.IsLogin)
+                    {
+                        try
+                        {
+                            html = await GetAuthenticatedHtmlAsync(reviewsUri, "Subject.RelatedBlogs.Reviews");
+                        }
+                        catch
+                        {
+                            // OAuth can be active without a website Cookie session; retain the
+                            // same selected transport and retry the public reviews page.
+                            html = await GetPublicHtmlAsync(reviewsUri, "Subject.RelatedBlogs.Reviews.Public");
+                        }
+                    }
+                    else
+                    {
+                        html = await GetPublicHtmlAsync(reviewsUri, "Subject.RelatedBlogs.Reviews");
+                    }
+                    blogs = UserBlogsHtmlParser.ParseSubjectReviews(html);
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.RelatedBlogs] REVIEWS_FALLBACK subjectId={subjectId} count={blogs.Count}");
+                }
+                catch (Exception fallbackException)
+                {
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.RelatedBlogs] REVIEWS_FALLBACK_FAILED subjectId={subjectId} type={fallbackException.GetType().Name}");
+                    return null;
+                }
+            }
+            if (blogs == null || blogs.Count == 0) return null;
+
+            try
+            {
+                foreach (var blog in blogs)
+                {
+                    if (string.IsNullOrWhiteSpace(blog.Url))
+                        blog.Url = $"https://bgm.tv/blog/{blog.Id}";
+                    blog.User?.Avatar?.ConvertImageHttpToHttps();
+                }
+                return blogs;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.RelatedBlogs] LOAD_FAILED subjectId={subjectId} type={ex.GetType().Name}");
+                return null;
+            }
         }
 
         private async Task<List<Episode>> GetAllEpisodesAsync(string subjectId)
@@ -1222,7 +1413,7 @@ namespace Bangumi.Api.Services
                 if (subjectPage.StatusCode < 200 || subjectPage.StatusCode > 299)
                     throw new HttpRequestException($"读取条目页面失败，HTTP {subjectPage.StatusCode}。");
 
-                var formHash = PublicTimelineHtmlParser.ParseFormHash(
+                var formHash = ParseSubjectCollectionFormHash(
                     Encoding.UTF8.GetString(subjectPage.Body ?? Array.Empty<byte>()));
                 if (string.IsNullOrWhiteSpace(formHash))
                     throw new InvalidOperationException("条目页面未提供删除凭证，请重新登录后重试。");
@@ -1230,7 +1421,10 @@ namespace Bangumi.Api.Services
                 removeUri = new Uri($"https://bgm.tv/subject/{Uri.EscapeDataString(subjectId)}/remove?gh={Uri.EscapeDataString(formHash)}");
                 var response = await SendAuthenticatedTimelineActionAsync(removeUri, "POST", null,
                     subjectUri.AbsoluteUri, "Collection.Delete");
-                if (response.StatusCode < 200 || response.StatusCode > 299)
+                // The website form endpoint redirects after handling a POST. The selected
+                // transport intentionally does not follow redirects, so confirm via the API.
+                var expectedPostRedirect = response.StatusCode == 302 || response.StatusCode == 303;
+                if ((response.StatusCode < 200 || response.StatusCode > 299) && !expectedPostRedirect)
                     throw new HttpRequestException($"删除收藏失败，HTTP {response.StatusCode}。");
 
                 // The website action may return before the collection read endpoint is updated.
@@ -1250,6 +1444,36 @@ namespace Bangumi.Api.Services
             Bangumi.Api.Common.DebugOutput.WriteLine(
                 $"[Collection.Delete] SUCCESS subjectId={subjectId} method=POST host=bgm.tv path={removeUri.AbsolutePath} transport={(UseEchForApi ? "ECH" : "System")}");
             return true;
+        }
+
+        private static string ParseSubjectCollectionFormHash(string html)
+        {
+            foreach (Match form in Regex.Matches(html ?? string.Empty, @"<form\b[^>]*>", RegexOptions.IgnoreCase))
+            {
+                var tag = form.Value;
+                if (!Regex.IsMatch(tag,
+                    @"(?:^|\s)id\s*=\s*(?:""collectBoxForm""|'collectBoxForm'|collectBoxForm)(?=[\s/>])",
+                    RegexOptions.IgnoreCase))
+                {
+                    continue;
+                }
+
+                var action = Regex.Match(tag,
+                    @"(?:^|\s)action\s*=\s*(?:""([^""]*)""|'([^']*)'|([^\s>]+))",
+                    RegexOptions.IgnoreCase);
+                if (!action.Success) return string.Empty;
+
+                var actionValue = action.Groups[1].Success ? action.Groups[1].Value
+                    : action.Groups[2].Success ? action.Groups[2].Value
+                    : action.Groups[3].Value;
+                var gh = Regex.Match(System.Net.WebUtility.HtmlDecode(actionValue), @"(?:[?&])gh=([^&#]*)",
+                    RegexOptions.IgnoreCase);
+                if (!gh.Success) return string.Empty;
+
+                return Uri.UnescapeDataString(gh.Groups[1].Value.Replace("+", " "));
+            }
+
+            return string.Empty;
         }
 
         /// <summary>

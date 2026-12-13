@@ -280,13 +280,14 @@ namespace Bangumi
             ContentFrame.Navigate(typeof(EpisodePage), subjectId, new DrillInNavigationTransitionInfo());
         }
 
-        public void NavigateToSidePage(Type pageType, object parameter = null)
+        public void NavigateToSidePage(Type pageType, object parameter = null, bool preserveBackStack = false)
         {
             if (_useTwoPageLayout && RightContentPane.Visibility == Visibility.Visible)
             {
                 RightContentFrame.Visibility = Visibility.Visible;
                 RightContentFrame.Navigate(pageType, parameter, new DrillInNavigationTransitionInfo());
-                RightContentFrame.BackStack.Clear();
+                if (!preserveBackStack)
+                    RightContentFrame.BackStack.Clear();
                 return;
             }
 
@@ -325,12 +326,37 @@ namespace Bangumi
             }
         }
 
+        private async void MyBlogsMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (BangumiApi.BgmOAuth.IsLogin)
+            {
+                try
+                {
+                    var user = await BangumiApi.BgmApi.User();
+                    if (string.IsNullOrWhiteSpace(user?.UserName))
+                    {
+                        NotificationHelper.Notify("无法读取当前账号用户名。", Bangumi.Controls.NotifyType.Error);
+                        return;
+                    }
+                    NavigateToSidePage(typeof(MyBlogsPage), user);
+                }
+                catch (Exception ex)
+                {
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[MyBlogs.Navigation] USER_LOAD_FAILED type={ex.GetType().Name}");
+                    NotificationHelper.Notify("无法打开我的日志。", Bangumi.Controls.NotifyType.Error);
+                }
+            }
+            else
+                await ShowLoginDialogAsync();
+        }
+
         private void LoginButton_Click(object sender, RoutedEventArgs e)
         {
             var isLoggedIn = BangumiApi.BgmOAuth.IsLogin;
             AccountFlyout.Items[0].Visibility = isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
             AccountFlyout.Items[1].Visibility = isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
-            AccountFlyout.Items[2].Visibility = isLoggedIn ? Visibility.Collapsed : Visibility.Visible;
+            AccountFlyout.Items[2].Visibility = isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
+            AccountFlyout.Items[3].Visibility = isLoggedIn ? Visibility.Collapsed : Visibility.Visible;
             AccountFlyout.ShowAt(LoginButton);
         }
 

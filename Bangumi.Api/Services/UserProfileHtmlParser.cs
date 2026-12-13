@@ -57,7 +57,7 @@ namespace Bangumi.Api.Services
             return result;
         }
 
-        private static string SanitizeMarkup(string html)
+        internal static string SanitizeMarkup(string html, bool preserveImageReferences = false)
         {
             if (string.IsNullOrWhiteSpace(html)) return string.Empty;
 
@@ -88,8 +88,23 @@ namespace Bangumi.Api.Services
                 {
                     if (!closing)
                     {
+                        var source = Regex.Match(attributes, @"\bsrc\s*=\s*(['""])(.*?)\1",
+                            RegexOptions.IgnoreCase | RegexOptions.Singleline);
                         var alt = Regex.Match(attributes, @"\balt\s*=\s*(['""])(.*?)\1", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-                        if (alt.Success) output.Append(WebUtility.HtmlEncode(WebUtility.HtmlDecode(alt.Groups[2].Value)));
+                        if (preserveImageReferences && source.Success &&
+                            TryNormalizeImageUri(WebUtility.HtmlDecode(source.Groups[2].Value), out var imageUri))
+                        {
+                            output.Append("<img data-bgm-source=\"")
+                                .Append(WebUtility.HtmlEncode(imageUri))
+                                .Append('"');
+                            if (alt.Success)
+                                output.Append(" alt=\"").Append(WebUtility.HtmlEncode(WebUtility.HtmlDecode(alt.Groups[2].Value))).Append('"');
+                            output.Append(" />");
+                        }
+                        else if (alt.Success)
+                        {
+                            output.Append(WebUtility.HtmlEncode(WebUtility.HtmlDecode(alt.Groups[2].Value)));
+                        }
                     }
                     continue;
                 }
@@ -136,6 +151,22 @@ namespace Bangumi.Api.Services
             for (var i = openTags.Count - 1; i >= 0; i--)
                 output.Append("</").Append(openTags[i]).Append('>');
             return output.ToString();
+        }
+
+        internal static bool TryNormalizeImageUri(string value, out string absoluteUri)
+        {
+            absoluteUri = string.Empty;
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            value = value.Trim();
+            if (value.StartsWith("//", StringComparison.Ordinal)) value = "https:" + value;
+            if (!Uri.TryCreate(new Uri("https://bgm.tv/"), value, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) ||
+                string.IsNullOrWhiteSpace(uri.Host))
+                return false;
+            absoluteUri = uri.Scheme == Uri.UriSchemeHttp
+                ? new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri.AbsoluteUri
+                : uri.AbsoluteUri;
+            return true;
         }
 
         private static string SanitizeStyle(string attributes)

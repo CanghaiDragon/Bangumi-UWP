@@ -75,6 +75,12 @@ namespace Bangumi.Views
                 Frame.Navigate(typeof(UserCollectionPage), ViewModel.User, new DrillInNavigationTransitionInfo());
         }
 
+        private void BlogsButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (ViewModel.User != null)
+                Frame.Navigate(typeof(MyBlogsPage), ViewModel.User, new DrillInNavigationTransitionInfo());
+        }
+
         private void FriendsButton_Click(object sender, RoutedEventArgs e)
         {
             Frame.Navigate(typeof(FriendsPage), null, new DrillInNavigationTransitionInfo());

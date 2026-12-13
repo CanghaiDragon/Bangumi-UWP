@@ -342,6 +342,20 @@ namespace Bangumi.Api.Services
                 " sourceReplyLinks=" + CountClassElements(html, "tml_comment");
         }
 
+        public static Dictionary<string, List<PublicTimelineReaction>> ParseReactionsByFloorId(string html)
+        {
+            var parsed = ParseTimelineLikes(html);
+            foreach (var pair in parsed.ByLookupId)
+            {
+                foreach (var reaction in pair.Value)
+                {
+                    reaction.RelatedId = pair.Key;
+                    reaction.CanInteract = true;
+                }
+            }
+            return parsed.ByLookupId;
+        }
+
         private static int CountClassElements(string html, string className)
         {
             var count = 0;

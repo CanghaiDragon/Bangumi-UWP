@@ -104,7 +104,7 @@
 
             <DataTemplate x:Name="BlogTemplate" x:DataType="data:Blog">
                 <RelativePanel DataContext="{x:Bind Url}"
-                               Tapped="ItemsRepeater_Tapped"
+                               Tapped="BlogItem_Tapped"
                                PointerEntered="RelativePanel_PointerEntered"
                                PointerExited="RelativePanel_PointerExited"
                                PointerPressed="RelativePanel_PointerPressed"
@@ -123,6 +123,7 @@
                                       CornerRadius="2"
                                       PlaceholderSource="{x:Bind common:Constants.NoAvatarImgUri}"
                                       PlaceholderStretch="UniformToFill"
+                                      ForceSelectedTransport="True"
                                       IsCacheEnabled="True"/>
                     <TextBlock Name="PostInfoTextBlock"
                                Margin="0,-3,0,0"
@@ -138,7 +139,7 @@
                     </TextBlock>
                     <TextBlock Name="BlogTitleTextBlock"
                                RelativePanel.AlignLeftWithPanel="True"
-                               RelativePanel.Below="UserImage"
+                               RelativePanel.Below="PostInfoTextBlock"
                                Padding="0,0,0,3"
                                FontSize="16"
                                Foreground="RoyalBlue"
@@ -238,6 +239,21 @@
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>
 
+                <!-- 关联日志（网页端称为评论） -->
+                <TextBlock LineHeight="34"
+                           FontSize="18"
+                           Visibility="{x:Bind common:Converters.CollapsedIfNull(ViewModel.Blogs)}"
+                           Foreground="{StaticResource BangumiPinkBrush}"
+                           Padding="0,15,0,0"><Bold>评论</Bold></TextBlock>
+                <ItemsControl ItemsSource="{x:Bind ViewModel.Blogs}"
+                              ItemTemplate="{StaticResource BlogTemplate}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <ItemsStackPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+
                 <!-- 演职资料 -->
                 <TextBlock LineHeight="34"
                            FontSize="18"
@@ -249,21 +265,6 @@
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <controls1:ItemsStretchWrapGrid DesiredColumnWidth="260"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                </ItemsControl>
-
-                <!-- 评论 -->
-                <TextBlock LineHeight="34"
-                           FontSize="18"
-                           Visibility="{x:Bind common:Converters.CollapsedIfNull(ViewModel.Blogs)}"
-                           Foreground="{StaticResource BangumiPinkBrush}"
-                           Padding="0,15,0,0"><Bold>评论</Bold></TextBlock>
-                <ItemsControl ItemsSource="{x:Bind ViewModel.Blogs}"
-                              ItemTemplate="{StaticResource BlogTemplate}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <ItemsStackPanel/>
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>

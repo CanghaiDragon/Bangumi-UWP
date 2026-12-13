@@ -184,6 +184,32 @@ namespace Bangumi.Networking
             }
         }
 
+        /// <summary>Loads image bytes through the selected transport for local HTML rendering.</summary>
+        public static async Task<byte[]> LoadBytesViaSelectedTransportAsync(
+            Uri uri, CancellationToken cancellationToken = default(CancellationToken), string diagnosticTag = null)
+        {
+            var invalidReason = GetInvalidImageUriReason(uri);
+            if (invalidReason != null)
+                throw new ArgumentException("Unsupported image source: " + invalidReason, nameof(uri));
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var bytes = await DownloadImageBytesAsync(uri, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                return bytes;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[{(string.IsNullOrWhiteSpace(diagnosticTag) ? "Image.Transport" : diagnosticTag)}] IMAGE_BYTES_FAILED host={uri.Host} type={ex.GetType().Name}");
+                throw;
+            }
+        }
+
         private static string GetInvalidImageUriReason(Uri uri)
         {
             if (uri == null) return "null";

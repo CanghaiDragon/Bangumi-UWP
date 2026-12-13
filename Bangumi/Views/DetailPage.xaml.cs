@@ -44,6 +44,19 @@ namespace Bangumi.Views
             }
         }
 
+        private void BlogItem_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            if (!(sender is RelativePanel panel) ||
+                !Uri.TryCreate(panel.DataContext?.ToString(), UriKind.Absolute, out var blogUri) ||
+                !string.Equals(blogUri.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            var match = System.Text.RegularExpressions.Regex.Match(
+                blogUri.AbsolutePath, @"^/blog/(?<id>\d+)(?:/|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (match.Success && int.TryParse(match.Groups["id"].Value, out var blogId))
+                MainPage.RootPage?.NavigateToSidePage(typeof(BlogDetailPage), blogId, preserveBackStack: true);
+        }
+
         private void RelativePanel_PointerEntered(object sender, PointerRoutedEventArgs e)
         {
             if (sender is RelativePanel panel)
