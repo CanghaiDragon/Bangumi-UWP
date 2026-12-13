@@ -184,14 +184,20 @@ namespace Bangumi.ViewModels
             var subjectStatus = BangumiApi.BgmApi.Status(item.SubjectId.ToString());
             var commonTags = BangumiApi.BgmCache.Subject(item.SubjectId.ToString())?.Tags;
             CollectionEditContentDialog collectionEditContentDialog = new CollectionEditContentDialog(
-                item.Type, subjectStatus, commonTags,
+                item.Type, item.SubjectId.ToString(), subjectStatus, commonTags,
                 () => BangumiApi.BgmApi.SubjectTags(item.SubjectId.ToString()),
                 () => BangumiApi.BgmApi.UserTags(item.SubjectId.ToString(), item.Type))
             {
                 Title = Converters.StringOneOrTwo(item.NameCn, item.Name)
             };
             MainPage.RootPage.HasDialog = true;
-            if (ContentDialogResult.Primary == await collectionEditContentDialog.ShowAsync() &&
+            var dialogResult = await collectionEditContentDialog.ShowAsync();
+            if (collectionEditContentDialog.WasDeleted)
+            {
+                WatchingCollection.Remove(item);
+                NotificationHelper.Notify($"已将 {collectionEditContentDialog.Title} 从收藏中删除。");
+            }
+            else if (ContentDialogResult.Primary == dialogResult &&
                 collectionEditContentDialog.CollectionStatus != null)
             {
                 item.IsUpdating = true;

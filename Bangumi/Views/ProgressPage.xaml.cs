@@ -166,6 +166,15 @@ namespace Bangumi.Views
             }
         }
 
+        private void TimelineSubjectItemButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.Tag is string subjectId &&
+                !string.IsNullOrWhiteSpace(subjectId))
+            {
+                MainPage.RootPage?.NavigateToEpisodePage(subjectId, Frame);
+            }
+        }
+
         private async void TimelineLikeButton_Click(object sender, RoutedEventArgs e)
         {
             if (!(sender is Button button) || !(button.DataContext is PublicTimelineEntry entry) || !entry.CanLike) return;
@@ -209,6 +218,39 @@ namespace Bangumi.Views
             {
                 Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Action] LIKE_FAILED type={ex.GetType().Name}");
                 await ShowTimelineNoticeAsync(ex.Message, "表情发送失败");
+            }
+            finally
+            {
+                _isTimelineActionRunning = false;
+            }
+        }
+
+        private async void TimelineReactionChip_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(sender is Button button) || !(button.DataContext is PublicTimelineReaction reaction) || !reaction.CanInteract) return;
+            if (!BangumiApi.BgmOAuth.IsLogin)
+            {
+                await ShowTimelineNoticeAsync("请先登录 Bangumi 账号，再对时间胶囊发表情。", "需要登录");
+                return;
+            }
+            await ToggleTimelineReactionAsync(reaction);
+        }
+
+        private async Task ToggleTimelineReactionAsync(PublicTimelineReaction reaction)
+        {
+            if (_isTimelineActionRunning) return;
+            _isTimelineActionRunning = true;
+            var action = reaction.IsSelected ? "REMOVE" : "ADD";
+            try
+            {
+                await BangumiApi.BgmApi.LikeTimeline(reaction);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Action] REACTION_TOGGLED action={action} value={reaction.Value}");
+                await LoadTimelineAsync(true);
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Action] REACTION_TOGGLE_FAILED action={action} type={ex.GetType().Name}");
+                await ShowTimelineNoticeAsync(ex.Message, "表情操作失败");
             }
             finally
             {
@@ -263,7 +305,7 @@ namespace Bangumi.Views
 
         private async void TimelineViewRepliesButton_Click(object sender, RoutedEventArgs e)
         {
-            if (!(sender is Button button) || !(button.DataContext is PublicTimelineEntry entry) || !entry.CanReply) return;
+            if (!(sender is Button button) || !(button.DataContext is PublicTimelineEntry entry) || !entry.CanViewReplies) return;
             if (_isTimelineActionRunning) return;
 
             try

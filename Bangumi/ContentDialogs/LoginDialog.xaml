@@ -10,6 +10,13 @@
         <StackPanel Width="460" Spacing="12">
             <TextBlock Text="使用当前网络路径登录，并同时授权 API。密码仅用于本次登录，不会保存。"
                        TextWrapping="Wrap" />
+            <ToggleSwitch x:Name="EchToggle"
+                          Header="网络路径"
+                          OnContent="ECH 直连"
+                          OffContent="系统网络"
+                          Toggled="EchToggle_Toggled" />
+            <TextBlock Text="大陆网络环境下，ECH 可自动解析并尝试裸连；连接可能不稳定。"
+                       TextWrapping="Wrap" />
             <TextBlock x:Name="ModeText" />
             <TextBox x:Name="AccountTextBox" Header="账号或邮箱" MaxLength="256" />
             <PasswordBox x:Name="PasswordInput" Header="密码" MaxLength="512" />

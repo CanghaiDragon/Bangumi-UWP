@@ -1,4 +1,5 @@
 using Bangumi.Networking;
+using Bangumi.Helper;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,8 +20,29 @@ namespace Bangumi.ContentDialogs
         public LoginDialog()
         {
             InitializeComponent();
+            EchToggle.IsOn = SelectedNetworkTransport.IsEchEnabled;
+#if BANGUMI_ECH_X64
+            EchToggle.IsEnabled = true;
+#else
+            EchToggle.IsEnabled = false;
+#endif
             UpdateModeText();
             Loaded += ContentDialog_Loaded;
+        }
+
+        private void EchToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            var enabled = EchToggle.IsOn;
+#if BANGUMI_ECH_X64
+            if (SettingHelper.UseEchForBangumiNetwork == enabled) return;
+            SettingHelper.UseEchForBangumiNetwork = enabled;
+            _loginFlow = null;
+            CaptchaImageControl.Source = null;
+            CaptchaTextBox.Text = string.Empty;
+            UpdateModeText();
+            if (StatusText != null)
+                SetStatus("网络路径已切换，请重新获取验证码。");
+#endif
         }
 
         private async void ContentDialog_Loaded(object sender, RoutedEventArgs e)
@@ -151,7 +173,20 @@ namespace Bangumi.ContentDialogs
             RefreshCaptchaButton.IsEnabled = !busy && _loginFlow != null;
             SubmitLoginButton.IsEnabled = !busy && _loginFlow != null;
             ClearSessionButton.IsEnabled = !busy;
+            EchToggle.IsEnabled = !busy && IsEchToggleSupported;
             IsSecondaryButtonEnabled = !busy;
+        }
+
+        private static bool IsEchToggleSupported
+        {
+            get
+            {
+#if BANGUMI_ECH_X64
+                return true;
+#else
+                return false;
+#endif
+            }
         }
 
         private async Task ShowCaptchaAsync(byte[] bytes)

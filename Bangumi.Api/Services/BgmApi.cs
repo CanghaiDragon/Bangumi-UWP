@@ -384,13 +384,13 @@ namespace Bangumi.Api.Services
             var html = loggedInScope
                 ? await GetAuthenticatedHtmlAsync(uri, logPrefix)
                 : await GetPublicHtmlAsync(uri, logPrefix);
-            var entries = PublicTimelineHtmlParser.Parse(html, page, out var reactionDiagnostics);
+            var entries = PublicTimelineHtmlParser.Parse(html, page, scope == PublicTimelineScope.Self, out var reactionDiagnostics);
             var parsedComments = entries.Count(entry => !string.IsNullOrWhiteSpace(entry.Comment));
             var parsedReplyBodies = entries.Count(entry => !string.IsNullOrWhiteSpace(entry.ReplyContent));
-            var parsedReplyLinks = entries.Count(entry => !string.IsNullOrWhiteSpace(entry.ReplyCount));
+            var parsedReplyLinks = entries.Count(entry => entry.CanViewReplies);
             var parsedReactionRows = entries.Count(entry => entry.Reactions != null && entry.Reactions.Count > 0);
             var parsedReactionItems = entries.Sum(entry => entry.Reactions?.Count ?? 0);
-            var replyDiagnostics = $"[{logPrefix}] REPLIES page={page} {PublicTimelineHtmlParser.GetReplySourceSummary(html)} parsedComments={parsedComments} parsedReplyBodies={parsedReplyBodies} parsedReplyLinks={parsedReplyLinks} canReply={entries.Count(entry => entry.CanReply)} canLike={entries.Count(entry => entry.CanLike)}";
+            var replyDiagnostics = $"[{logPrefix}] REPLIES page={page} {PublicTimelineHtmlParser.GetReplySourceSummary(html)} parsedComments={parsedComments} parsedReplyBodies={parsedReplyBodies} parsedReplyLinks={parsedReplyLinks} canReply={entries.Count(entry => entry.CanReply)} canViewReplies={parsedReplyLinks} canLike={entries.Count(entry => entry.CanLike)}";
             var reactionLog = $"[{logPrefix}] REACTIONS page={page} {reactionDiagnostics} parsedRows={parsedReactionRows} parsedItems={parsedReactionItems}";
 #if DEBUG && !BANGUMI_DEBUG_OUTPUT
             System.Diagnostics.Debug.WriteLine(replyDiagnostics);
@@ -456,9 +456,23 @@ namespace Bangumi.Api.Services
 
         public async Task<bool> LikeTimeline(PublicTimelineEntry entry, string value)
         {
-            if (entry == null || !long.TryParse(entry.LikeMainId, out var timelineId) || timelineId <= 0)
-                throw new ArgumentException("这条动态缺少有效的编号，无法发表情。", nameof(entry));
-            if (!long.TryParse(entry.LikeRelatedId, out var relatedId) || relatedId <= 0)
+            if (entry == null)
+                throw new ArgumentNullException(nameof(entry));
+            return await LikeTimeline(entry.LikeMainId, entry.LikeRelatedId, value);
+        }
+
+        public async Task<bool> LikeTimeline(PublicTimelineReaction reaction)
+        {
+            if (reaction == null)
+                throw new ArgumentNullException(nameof(reaction));
+            return await LikeTimeline(reaction.MainId, reaction.RelatedId, reaction.Value);
+        }
+
+        private async Task<bool> LikeTimeline(string mainId, string relatedIdValue, string value)
+        {
+            if (!long.TryParse(mainId, out var timelineId) || timelineId <= 0)
+                throw new ArgumentException("这条动态缺少有效的编号，无法发表情。", nameof(mainId));
+            if (!long.TryParse(relatedIdValue, out var relatedId) || relatedId <= 0)
                 throw new InvalidOperationException("这条动态没有可用的表情关联编号，请刷新时间胶囊后重试。");
             if (!new[] { "0", "104", "54", "140", "122", "90", "88", "80" }.Contains(value))
                 throw new ArgumentException("不支持此表情。", nameof(value));
@@ -1107,40 +1121,135 @@ namespace Bangumi.Api.Services
             string subjectId, CollectionStatusType collectionStatusEnum,
             string comment = "", string rating = "", string privacy = "0", string tags = null)
         {
-            CollectionStatusE result;
-            var url = $"{HOST}/collection/{subjectId}/update";
-            var formFields = new Dictionary<string, string>
+            if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
             {
-                ["status"] = collectionStatusEnum.GetValue(),
-                ["comment"] = comment,
-                ["rating"] = rating,
-                ["privacy"] = privacy
-            };
-            if (tags != null)
-            {
-                formFields["tags"] = tags;
+                throw new InvalidOperationException("请先登录并授权后再修改收藏。需要 OAuth write:collection 权限。");
             }
 
-            if (UseEchForApi)
+            if (!int.TryParse(rating, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var rate))
             {
-                var body = await EncodeFormAsync(formFields);
-                var response = await SendEchApiAsync(new Uri(url), "POST",
-                    new Dictionary<string, string> { ["Content-Type"] = "application/x-www-form-urlencoded" }, body);
-                result = JsonSerializer.Deserialize<CollectionStatusE>(Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>()), ReadOnlyApiJsonOptions);
+                rate = 0;
             }
-            else
+
+            var uri = new Uri($"{HOST}/v0/users/-/collections/{Uri.EscapeDataString(subjectId)}");
+            var payload = new Dictionary<string, object>
             {
-                result = await url
-                    .PostUrlEncodedAsync(formFields)
-                    .ReceiveJson<CollectionStatusE>();
+                ["type"] = (int)collectionStatusEnum,
+                ["rate"] = rate,
+                ["comment"] = comment ?? string.Empty,
+                ["private"] = privacy == "1"
+            };
+            List<string> normalizedTags = null;
+            if (tags != null)
+            {
+                normalizedTags = tags.Split(new[] { ' ', '\t', '\r', '\n', ',', '，' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(tag => tag.Trim())
+                    .Where(tag => tag.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                payload["tags"] = normalizedTags;
             }
+
+            try
+            {
+                // POST creates a collection if needed and updates it otherwise.
+                // SendEchApiAsync uses the configured SelectedNetworkTransport for both System and ECH.
+                await SendEchApiAsync(uri, "POST",
+                    new Dictionary<string, string>
+                    {
+                        ["Accept"] = "application/json",
+                        ["Content-Type"] = "application/json"
+                    }, JsonSerializer.SerializeToUtf8Bytes(payload));
+            }
+            catch (HttpRequestException ex) when (ex.Message.IndexOf("HTTP 403", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Collection.Update] FAILED subjectId={subjectId} method=POST host={uri.Host} path={uri.AbsolutePath} status=403 transport={(UseEchForApi ? "ECH" : "System")}");
+                throw new HttpRequestException("修改收藏被 Bangumi 拒绝（HTTP 403）。请重新登录并授予 write:collection 权限后重试。", ex);
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Collection.Update] FAILED subjectId={subjectId} method=POST host={uri.Host} path={uri.AbsolutePath} type={ex.GetType().Name} transport={(UseEchForApi ? "ECH" : "System")}");
+                throw;
+            }
+
+            var cachedStatus = _bgmCache.Status(subjectId);
+            var subjectType = _bgmCache.Subject(subjectId)?.Type ?? SubjectType.Anime;
+            var result = new CollectionStatusE
+            {
+                Status = new CollectionStatus
+                {
+                    Id = collectionStatusEnum,
+                    Type = collectionStatusEnum.GetValue(),
+                    Name = collectionStatusEnum.GetDesc(subjectType)
+                },
+                Rating = rate,
+                Comment = comment ?? string.Empty,
+                Tags = normalizedTags ?? cachedStatus?.Tags ?? new List<string>(),
+                EpStatus = cachedStatus?.EpStatus ?? 0,
+                VolStatus = cachedStatus?.VolStatus ?? 0,
+                LastTouch = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Private = privacy == "1" ? 1 : 0,
+                User = cachedStatus?.User
+            };
             var updatedStatus = _bgmCache.UpdateStatus(subjectId, result);
             if (tags != null)
             {
                 Interlocked.Increment(ref _userTagsCacheVersion);
                 _userTagsCache.Clear();
             }
+            Bangumi.Api.Common.DebugOutput.WriteLine(
+                $"[Collection.Update] SUCCESS subjectId={subjectId} method=POST host={uri.Host} path={uri.AbsolutePath} tagsCount={result.Tags?.Count ?? 0} transport={(UseEchForApi ? "ECH" : "System")}");
             return updatedStatus;
+        }
+
+        /// <summary>Removes the current user's collection for a subject.</summary>
+        public async Task<bool> DeleteStatus(string subjectId)
+        {
+            if (string.IsNullOrWhiteSpace(subjectId))
+                throw new ArgumentException("条目 ID 不能为空。", nameof(subjectId));
+            if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
+                throw new InvalidOperationException("请先登录并授权后再删除收藏。需要 OAuth write:collection 权限。");
+
+            var subjectUri = new Uri($"https://bgm.tv/subject/{Uri.EscapeDataString(subjectId)}");
+            Uri removeUri = null;
+            try
+            {
+                var subjectPage = await SendAuthenticatedTimelineActionAsync(subjectUri, "GET", null,
+                    "https://bgm.tv/", "Collection.Delete.FormHash");
+                if (subjectPage.StatusCode < 200 || subjectPage.StatusCode > 299)
+                    throw new HttpRequestException($"读取条目页面失败，HTTP {subjectPage.StatusCode}。");
+
+                var formHash = PublicTimelineHtmlParser.ParseFormHash(
+                    Encoding.UTF8.GetString(subjectPage.Body ?? Array.Empty<byte>()));
+                if (string.IsNullOrWhiteSpace(formHash))
+                    throw new InvalidOperationException("条目页面未提供删除凭证，请重新登录后重试。");
+
+                removeUri = new Uri($"https://bgm.tv/subject/{Uri.EscapeDataString(subjectId)}/remove?gh={Uri.EscapeDataString(formHash)}");
+                var response = await SendAuthenticatedTimelineActionAsync(removeUri, "POST", null,
+                    subjectUri.AbsoluteUri, "Collection.Delete");
+                if (response.StatusCode < 200 || response.StatusCode > 299)
+                    throw new HttpRequestException($"删除收藏失败，HTTP {response.StatusCode}。");
+
+                // The website action may return before the collection read endpoint is updated.
+                await Task.Delay(TimeSpan.FromSeconds(2));
+                if (await Status(subjectId) != null)
+                    throw new InvalidOperationException("服务器尚未确认收藏已删除，请稍后刷新并重试。");
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Collection.Delete] FAILED subjectId={subjectId} method=POST host=bgm.tv path={(removeUri?.AbsolutePath ?? subjectUri.AbsolutePath)} type={ex.GetType().Name} transport={(UseEchForApi ? "ECH" : "System")}");
+                throw;
+            }
+
+            Interlocked.Increment(ref _userTagsCacheVersion);
+            _userTagsCache.Clear();
+            Bangumi.Api.Common.DebugOutput.WriteLine(
+                $"[Collection.Delete] SUCCESS subjectId={subjectId} method=POST host=bgm.tv path={removeUri.AbsolutePath} transport={(UseEchForApi ? "ECH" : "System")}");
+            return true;
         }
 
         /// <summary>

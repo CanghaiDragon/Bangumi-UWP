@@ -40,7 +40,7 @@ namespace Bangumi.Api.Services
             public int AcceptedReactions { get; set; }
         }
 
-        public static List<PublicTimelineEntry> Parse(string html, int page, out string reactionDiagnostics)
+        public static List<PublicTimelineEntry> Parse(string html, int page, bool isSelfTimeline, out string reactionDiagnostics)
         {
             html = html ?? string.Empty;
             var likesParse = ParseTimelineLikes(html);
@@ -93,6 +93,18 @@ namespace Bangumi.Api.Services
                     itemNames.Add(text);
                 }
 
+                var subjects = new List<PublicTimelineSubject>();
+                var subjectIds = new HashSet<string>(StringComparer.Ordinal);
+                // Own-timeline rows can place subject links outside .info/.info_full,
+                // unlike the public and friends feeds. Search the complete row so
+                // single and multi-subject actions use the same link extraction.
+                foreach (Match anchorMatch in Regex.Matches(row, @"<a\b[^>]*>", RegexOptions.IgnoreCase))
+                {
+                    var anchor = ExtractElementAt(row, anchorMatch.Index, "a");
+                    if (string.IsNullOrWhiteSpace(anchor)) continue;
+                    AddTimelineSubject(subjects, subjectIds, GetAttribute(anchor, "href"), StripMarkup(GetInnerMarkup(anchor)));
+                }
+
                 var card = ExtractElementByClass(info, "card") ?? string.Empty;
                 var cardTitle = ExtractElementByClass(card, "title") ?? card;
                 var cardTitleLink = Regex.Match(cardTitle,
@@ -102,21 +114,28 @@ namespace Bangumi.Api.Services
                     ? StripMarkup(GetInnerMarkup(cardTitleLink.Success ? cardTitleLink.Value : string.Empty))
                     : string.Empty;
                 var subjectUrl = hasEpisodeReference && cardTitleLink.Success ? GetAttribute(cardTitleLink.Value, "href") : string.Empty;
-                if (string.IsNullOrWhiteSpace(subjectUrl))
+                if (!string.IsNullOrWhiteSpace(subjectUrl))
                 {
-                    var subjectAnchor = parts.Anchors.FirstOrDefault(anchor =>
-                        Regex.IsMatch(GetAttribute(anchor, "href") ?? string.Empty, @"/subject/\d+", RegexOptions.IgnoreCase));
-                    if (!string.IsNullOrEmpty(subjectAnchor))
-                    {
-                        subjectText = StripMarkup(GetInnerMarkup(subjectAnchor));
-                        subjectUrl = GetAttribute(subjectAnchor, "href");
-                    }
+                    AddTimelineSubject(subjects, subjectIds, subjectUrl, subjectText);
+                }
+                var cardSubjectMatch = Regex.Match(subjectUrl ?? string.Empty, @"/subject/(?<id>\d+)", RegexOptions.IgnoreCase);
+                if (!cardSubjectMatch.Success && subjects.Count > 0)
+                {
+                    var primarySubject = subjects[0];
+                    subjectText = primarySubject.Name;
+                    subjectUrl = primarySubject.Url;
                 }
                 var subjectIdMatch = Regex.Match(subjectUrl ?? string.Empty, @"/subject/(?<id>\d+)", RegexOptions.IgnoreCase);
+                var hasTimelineId = long.TryParse(rowId, out var timelineNumericId) && timelineNumericId > 0;
                 var likeGrid = ExtractElementByClass(row, "likes_grid") ?? string.Empty;
                 if (!string.IsNullOrEmpty(likeGrid)) rowsWithLikeGrid++;
+                var likeDropdown = ExtractElementByClass(row, "like_dropdown") ?? string.Empty;
                 var likeRelatedId = Regex.Replace(GetAttribute(Regex.Match(likeGrid, @"<[^>]+>").Value, "id") ?? string.Empty,
                     "^likes_grid_", string.Empty, RegexOptions.IgnoreCase);
+                if (string.IsNullOrWhiteSpace(likeRelatedId))
+                    likeRelatedId = GetAttribute(Regex.Match(likeDropdown, @"<[^>]+>").Value, "data-like-related-id");
+                var dropdownMainId = GetAttribute(Regex.Match(likeDropdown, @"<[^>]+>").Value, "data-like-main-id");
+                var likeTypeText = GetAttribute(Regex.Match(likeDropdown, @"<[^>]+>").Value, "data-like-type");
                 List<PublicTimelineReaction> rowReactions;
                 if (!string.IsNullOrWhiteSpace(likeRelatedId) &&
                     likesParse.ByLookupId.TryGetValue(likeRelatedId, out var relatedReactions))
@@ -128,6 +147,16 @@ namespace Bangumi.Api.Services
                     rowReactions = new List<PublicTimelineReaction>();
                 }
                 if (rowReactions.Count > 0) rowsMatchedToReactions++;
+                var likeMainId = !string.IsNullOrWhiteSpace(dropdownMainId)
+                    ? dropdownMainId
+                    : rowReactions.Count > 0 && !string.IsNullOrWhiteSpace(rowReactions[0].MainId)
+                    ? rowReactions[0].MainId
+                    : rowId;
+                foreach (var reaction in rowReactions)
+                {
+                    if (string.IsNullOrWhiteSpace(reaction.MainId)) reaction.MainId = likeMainId;
+                    reaction.RelatedId = likeRelatedId;
+                }
                 var coverUrl = GetFirstImageUrl(card);
                 if (string.IsNullOrEmpty(coverUrl))
                     coverUrl = GetFirstImageUrl(ExtractElementByClass(row, "imgs") ?? string.Empty);
@@ -165,17 +194,22 @@ namespace Bangumi.Api.Services
                 var replyAnchor = ExtractElementByClass(row, "tml_comment") ?? string.Empty;
                 var replyCount = StripMarkup(replyAnchor);
                 var replyUrl = NormalizeSiteUrl(GetAttribute(replyAnchor, "href"));
-                var canReply = IsBangumiPageUrl(replyUrl) && long.TryParse(rowId, out var timelineNumericId) && timelineNumericId > 0;
-                var canLike = long.TryParse(rowId, out timelineNumericId) && timelineNumericId > 0 &&
-                    long.TryParse(likeRelatedId, out var relatedNumericId) && relatedNumericId > 0;
+                var canViewReplies = IsBangumiPageUrl(replyUrl) && hasTimelineId;
+                var hasSupportedLikeType = string.IsNullOrWhiteSpace(likeTypeText) || likeTypeText == "40";
+                var canLike = hasSupportedLikeType && long.TryParse(likeMainId, out timelineNumericId) && timelineNumericId > 0 &&
+                    long.TryParse(likeRelatedId, out var relatedNumericId) && relatedNumericId > 0 &&
+                    (!string.IsNullOrEmpty(likeDropdown) || !string.IsNullOrEmpty(likeGrid));
+                // A subject link alone does not mean the timeline event supports replies.
+                // Only expose the reply action when the page provides its reply endpoint.
+                var canReply = canViewReplies;
+                foreach (var reaction in rowReactions)
+                    reaction.CanInteract = canLike;
 
                 entries.Add(new PublicTimelineEntry
                 {
                     Id = $"{page}|{rowId}",
                     TimelineId = rowId,
-                    LikeMainId = rowReactions.Count > 0 && !string.IsNullOrWhiteSpace(rowReactions[0].MainId)
-                        ? rowReactions[0].MainId
-                        : rowId,
+                    LikeMainId = likeMainId,
                     LikeRelatedId = likeRelatedId,
                     Date = date,
                     ShowDateHeader = !string.IsNullOrEmpty(date) && !string.Equals(previousDate, date, StringComparison.Ordinal),
@@ -183,18 +217,22 @@ namespace Bangumi.Api.Services
                     UserUrl = NormalizeSiteUrl(userUrl),
                     AvatarUrl = NormalizeImageUrl(avatarUrl),
                     ActivityText = action,
-                    ItemsText = string.Join("、", itemNames.Distinct()),
+                    ItemsText = subjects.Count > 0 ? string.Empty : string.Join("、", itemNames.Distinct()),
+                    Subjects = subjects,
                     SupplementalText = supplemental,
                     SubjectText = subjectText,
                     SubjectUrl = NormalizeSiteUrl(subjectUrl),
                     SubjectId = subjectIdMatch.Success ? subjectIdMatch.Groups["id"].Value : string.Empty,
+                    ShowSubjectCard = hasEpisodeReference && subjectIdMatch.Success,
                     Comment = comment,
                     ReplyContent = replyContent,
                     ReplyCount = replyCount,
                     ReplyButtonText = "查看回复 " + replyCount,
                     ReplyUrl = replyUrl,
                     CanReply = canReply,
+                    CanViewReplies = canViewReplies,
                     CanLike = canLike,
+                    ShowAvatar = !isSelfTimeline,
                     Reactions = rowReactions,
                     TimeText = time,
                     CoverUrl = NormalizeImageUrl(coverUrl)
@@ -204,6 +242,20 @@ namespace Bangumi.Api.Services
 
             reactionDiagnostics = BuildReactionDiagnostics(likesParse, rowsWithLikeGrid, rowsMatchedToReactions);
             return entries;
+        }
+
+        private static void AddTimelineSubject(List<PublicTimelineSubject> subjects, HashSet<string> subjectIds, string url, string name)
+        {
+            var match = Regex.Match(url ?? string.Empty, @"/subject/(?<id>\d+)", RegexOptions.IgnoreCase);
+            if (!match.Success) return;
+            var id = match.Groups["id"].Value;
+            if (!subjectIds.Add(id)) return;
+            subjects.Add(new PublicTimelineSubject
+            {
+                Id = id,
+                Name = string.IsNullOrWhiteSpace(name) ? id : name,
+                Url = NormalizeSiteUrl(url)
+            });
         }
 
         public static List<PublicTimelineReply> ParseTimelineReplies(string html)

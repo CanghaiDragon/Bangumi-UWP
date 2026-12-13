@@ -105,14 +105,14 @@
                 <ItemsControl ItemsSource="{x:Bind CommonTags}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <ItemsWrapGrid Orientation="Horizontal"/>
+                            <controls:WrapPanel />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Button Tag="{Binding Name}" Click="SuggestedTag_Click" Padding="7,2" Margin="0,0,4,4">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding Name}"/>
+                                    <TextBlock Text="{Binding Name}" TextWrapping="NoWrap"/>
                                     <TextBlock Text="{Binding Count}" Margin="4,0,0,0" Opacity="0.65"/>
                                 </StackPanel>
                             </Button>
@@ -125,13 +125,13 @@
                 <ItemsControl ItemsSource="{x:Bind MyTags}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <ItemsWrapGrid Orientation="Horizontal"/>
+                            <controls:WrapPanel />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Button Tag="{Binding Name}" Click="SuggestedTag_Click" Padding="7,2" Margin="0,0,4,4">
-                                <TextBlock Text="{Binding Name}"/>
+                                <TextBlock Text="{Binding Name}" TextWrapping="NoWrap"/>
                             </Button>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -152,6 +152,13 @@
                       Content="私密"
                       IsChecked="{x:Bind Privacy, Mode=TwoWay}"
                       Margin="0,5,0,0"/>
+            <TextBlock x:Name="DeleteStatusText" TextWrapping="Wrap" />
+            <Button x:Name="DeleteCollectionButton"
+                    Content="从收藏中删除"
+                    Visibility="Collapsed"
+                    HorizontalAlignment="Stretch"
+                    Margin="0,8,0,0"
+                    Click="DeleteCollectionButton_Click" />
         </StackPanel>
         </ScrollViewer>
         <controls:Loading x:Name="LoadingControl" 

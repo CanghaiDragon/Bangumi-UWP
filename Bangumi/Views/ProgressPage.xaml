@@ -495,23 +495,37 @@
                                 <TextBlock Text="{x:Bind Date}" FontSize="18" Margin="8,12,8,4"
                                            Visibility="{x:Bind common:Converters.VisibleIf(ShowDateHeader)}"/>
                                 <Grid Margin="10,8">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="52"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                     <appcontrols:BangumiImageEx Grid.Column="0" Width="44" Height="44"
                                         Source="{x:Bind AvatarUrl}" ForceSelectedTransport="True"
-                                        DiagnosticTag="Timeline.Avatar" CornerRadius="22" Stretch="UniformToFill"/>
+                                        DiagnosticTag="Timeline.Avatar" CornerRadius="22" Margin="0,0,8,0"
+                                        Stretch="UniformToFill" Visibility="{x:Bind common:Converters.VisibleIf(ShowAvatar)}"/>
                                     <StackPanel Grid.Column="1" Spacing="3">
                                         <TextBlock TextWrapping="Wrap">
                                             <Run Text="{x:Bind UserName}" FontWeight="SemiBold"/>
                                             <Run Text=" "/>
                                             <Run Text="{x:Bind ActivityText}"/>
                                             <Run Text=" "/>
-                                            <Run Text="{x:Bind ItemsText}"/>
-                                            <Run Text=" "/>
                                             <Run Text="{x:Bind SupplementalText}"/>
                                         </TextBlock>
+                                    <ItemsControl ItemsSource="{x:Bind Subjects}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><StackPanel Orientation="Vertical"/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="apimodels:PublicTimelineSubject">
+                                                <Button Content="{x:Bind Name}" Tag="{x:Bind Id}"
+                                                        Click="TimelineSubjectItemButton_Click"
+                                                        Padding="0,0,4,0" Margin="0" Background="Transparent"
+                                                        BorderThickness="0" Foreground="{ThemeResource SystemControlForegroundAccentBrush}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="{x:Bind ItemsText}" TextWrapping="Wrap"
+                                               Visibility="{x:Bind common:Converters.CollapsedIfNullOrEmpty(ItemsText)}"/>
                                     <Button Background="Transparent" BorderThickness="0" Padding="0"
                                             HorizontalContentAlignment="Stretch" Click="TimelineSubjectButton_Click"
-                                            Visibility="{x:Bind common:Converters.CollapsedIfNullOrEmpty(SubjectId)}">
+                                            Visibility="{x:Bind common:Converters.VisibleIf(ShowSubjectCard)}">
                                         <Grid>
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                             <appcontrols:BangumiImageEx Width="46" Height="62" Margin="0,2,8,2"
@@ -529,21 +543,27 @@
                                             Padding="0" Background="Transparent" BorderThickness="0"
                                             Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
                                             HorizontalAlignment="Left" Click="TimelineViewRepliesButton_Click"
-                                            Visibility="{x:Bind common:Converters.VisibleIf(CanReply)}"/>
+                                            Visibility="{x:Bind common:Converters.VisibleIf(CanViewReplies)}"/>
                                     <ItemsControl ItemsSource="{x:Bind Reactions}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="apimodels:PublicTimelineReaction">
-                                                <Border Background="{ThemeResource SystemControlBackgroundAltHighBrush}"
-                                                        CornerRadius="12" Padding="7,3" Margin="0,2,5,2">
-                                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                                        <TextBlock Text="{x:Bind EmojiGlyph}" FontFamily="{StaticResource BangumiEmojiFont}"
-                                                                   FontSize="18" VerticalAlignment="Center"/>
-                                                        <TextBlock Text="{x:Bind Total}" FontSize="12" VerticalAlignment="Center"/>
-                                                    </StackPanel>
-                                                </Border>
+                                                <Button Click="TimelineReactionChip_Click" Padding="0" Margin="0,2,5,2"
+                                                        Background="Transparent" BorderThickness="0"
+                                                        IsEnabled="{x:Bind CanInteract}">
+                                                    <Border Background="{ThemeResource SystemControlBackgroundAltHighBrush}"
+                                                            CornerRadius="12" Padding="7,3">
+                                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                                            <TextBlock Text="{x:Bind EmojiGlyph}" FontFamily="{StaticResource BangumiEmojiFont}"
+                                                                       FontSize="18" VerticalAlignment="Center"/>
+                                                            <TextBlock Text="{x:Bind Total}" FontSize="12" VerticalAlignment="Center"/>
+                                                            <TextBlock Text="✓" FontSize="12" VerticalAlignment="Center"
+                                                                       Visibility="{x:Bind common:Converters.VisibleIf(IsSelected)}"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </Button>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>

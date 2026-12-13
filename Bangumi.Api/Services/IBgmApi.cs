@@ -21,6 +21,7 @@ namespace Bangumi.Api.Services
         Task<bool> ReplyToTimeline(PublicTimelineEntry entry, string content);
         Task<bool> ReplyToTimeline(PublicTimelineEntry entry, string content, PublicTimelineReply replyTo);
         Task<bool> LikeTimeline(PublicTimelineEntry entry, string value);
+        Task<bool> LikeTimeline(PublicTimelineReaction reaction);
         Task<SubjectLarge> Subject(string subjectId);
         Task<SubjectLarge> SubjectEp(string subjectId);
         Task<UserPrivacy> GetPrivacyAsync();
@@ -34,6 +35,7 @@ namespace Bangumi.Api.Services
         Task<CollectionStatusE> UpdateStatus(string subjectId, 
             CollectionStatusType collectionStatusEnum, string comment = "", 
             string rating = "", string privacy = "0", string tags = null);
+        Task<bool> DeleteStatus(string subjectId);
         Task<bool> UpdateProgress(string ep, EpStatusType status);
         Task<bool> UpdateProgressBatch(int ep, string ep_id);
         Task<bool> UpdateBookProgress(string subjectId, string watched_eps, string watched_vols);

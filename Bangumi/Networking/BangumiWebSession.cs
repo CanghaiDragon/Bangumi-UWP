@@ -283,7 +283,7 @@ namespace Bangumi.Networking
         {
             var authorizeUrl = new Uri(Bangumi.Api.Services.BgmOAuth.OAuthHOST + "/authorize?client_id=" +
                 Uri.EscapeDataString(BangumiApi.BgmOAuth.ClientId) + "&response_type=code&redirect_uri=" +
-                Uri.EscapeDataString(BangumiApi.BgmOAuth.RedirectUrl) + "&scope=" + Uri.EscapeDataString("read:user write:user"));
+                Uri.EscapeDataString(BangumiApi.BgmOAuth.RedirectUrl) + "&scope=" + Uri.EscapeDataString("read:user write:user write:collection"));
             var page = await SendAsync(authorizeUrl, "GET", null, Host + "/", "text/html,application/xhtml+xml", cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             MergeCookies(page);

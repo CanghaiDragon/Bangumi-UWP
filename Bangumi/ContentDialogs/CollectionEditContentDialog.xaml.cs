@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using Windows.UI.Popups;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 
@@ -118,6 +119,8 @@ namespace Bangumi.ContentDialogs
         }
 
         public CollectionStatusType? CollectionStatus { get; private set; }
+        public bool WasDeleted { get; private set; }
+        private readonly string SubjectId;
         private readonly Task<CollectionStatusE> SubjectStatusTask;
         private readonly Func<Task<List<SubjectTag>>> CommonTagsProvider;
         private readonly Func<Task<List<SubjectTag>>> UserTagsProvider;
@@ -125,6 +128,7 @@ namespace Bangumi.ContentDialogs
 
         public CollectionEditContentDialog(
             SubjectType subjectType,
+            string subjectId,
             Task<CollectionStatusE> subjectStatusTask,
             IEnumerable<SubjectTag> commonTags = null,
             Func<Task<List<SubjectTag>>> commonTagsProvider = null,
@@ -164,6 +168,7 @@ namespace Bangumi.ContentDialogs
                     break;
             }
             SubjectStatusTask = subjectStatusTask;
+            SubjectId = subjectId;
             CommonTagsProvider = commonTagsProvider;
             UserTagsProvider = userTagsProvider;
         }
@@ -180,6 +185,9 @@ namespace Bangumi.ContentDialogs
                 Tags = new List<string>()
             };
             CollectionStatus = subjectStatus.Status?.Id;
+            DeleteCollectionButton.Visibility = CollectionStatus.HasValue
+                ? Visibility.Visible
+                : Visibility.Collapsed;
             Rate = subjectStatus.Rating;
             Comment = subjectStatus.Comment;
             Privacy = subjectStatus.Private == 1;
@@ -268,6 +276,38 @@ namespace Bangumi.ContentDialogs
             }
 
             TagsText = string.Join(" ", tags);
+        }
+
+        private async void DeleteCollectionButton_Click(object sender, RoutedEventArgs e)
+        {
+            var confirmation = new MessageDialog("确定要将此条目从你的收藏中删除吗？", "删除收藏");
+            confirmation.Commands.Add(new UICommand("删除"));
+            confirmation.Commands.Add(new UICommand("取消"));
+            confirmation.DefaultCommandIndex = 1;
+            confirmation.CancelCommandIndex = 1;
+            var result = await confirmation.ShowAsync();
+            if (result == null || result.Label != "删除") return;
+
+            IsLoading = true;
+            DeleteStatusText.Text = string.Empty;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(SubjectId))
+                    throw new InvalidOperationException("无法确定该条目的 ID，请关闭后重试。");
+
+                await Bangumi.Api.BangumiApi.BgmApi.DeleteStatus(SubjectId);
+                WasDeleted = true;
+                CollectionStatus = null;
+                Hide();
+            }
+            catch (Exception ex)
+            {
+                DeleteStatusText.Text = "删除失败：" + ex.Message;
+            }
+            finally
+            {
+                IsLoading = false;
+            }
         }
 
         private static List<string> ParseTags(string value)
