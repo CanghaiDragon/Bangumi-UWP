@@ -385,6 +385,15 @@ namespace Bangumi.Api.Services
                 ? await GetAuthenticatedHtmlAsync(uri, logPrefix)
                 : await GetPublicHtmlAsync(uri, logPrefix);
             var entries = PublicTimelineHtmlParser.Parse(html, page, scope == PublicTimelineScope.Self, out var reactionDiagnostics);
+#if BANGUMI_DEBUG_OUTPUT
+            var avatarVisible = entries.Where(entry => entry.ShowAvatar).ToList();
+            var avatarValid = avatarVisible.Count(entry => Uri.TryCreate(entry.AvatarUrl, UriKind.Absolute, out var imageUri) &&
+                (imageUri.Scheme == Uri.UriSchemeHttp || imageUri.Scheme == Uri.UriSchemeHttps));
+            var avatarHosts = avatarVisible.Select(entry => Uri.TryCreate(entry.AvatarUrl, UriKind.Absolute, out var imageUri) ? imageUri.Host : null)
+                .Where(host => !string.IsNullOrEmpty(host)).GroupBy(host => host)
+                .Select(group => group.Key + ":" + group.Count());
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] AVATARS page={page} entries={entries.Count} visible={avatarVisible.Count} empty={avatarVisible.Count(entry => string.IsNullOrWhiteSpace(entry.AvatarUrl))} valid_http={avatarValid} hosts={string.Join(",", avatarHosts)}");
+#endif
             var parsedComments = entries.Count(entry => !string.IsNullOrWhiteSpace(entry.Comment));
             var parsedReplyBodies = entries.Count(entry => !string.IsNullOrWhiteSpace(entry.ReplyContent));
             var parsedReplyLinks = entries.Count(entry => entry.CanViewReplies);
@@ -536,6 +545,23 @@ namespace Bangumi.Api.Services
             return true;
         }
 
+        public async Task<List<UserMonoItem>> UserMono(string userId, bool isCharacter, int page = 1)
+        {
+            if (string.IsNullOrWhiteSpace(userId)) throw new ArgumentException("A user identifier is required.", nameof(userId));
+            if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
+            var uri = new Uri($"https://bgm.tv/user/{Uri.EscapeDataString(userId)}/mono/{(isCharacter ? "character" : "person")}?page={page}");
+            string html;
+            if (_bgmOAuth.IsLogin)
+            {
+                try { html = await GetAuthenticatedHtmlAsync(uri, "User.Mono"); }
+                catch { html = await GetPublicHtmlAsync(uri, "User.Mono.Public"); }
+            }
+            else html = await GetPublicHtmlAsync(uri, "User.Mono");
+            var items = UserMonoHtmlParser.Parse(html, isCharacter);
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[User.Mono] PARSED type={(isCharacter ? "character" : "person")} page={page} count={items.Count}");
+            return items;
+        }
+
         public async Task<List<UserFriend>> UserFriends(string userId)
         {
             if (string.IsNullOrWhiteSpace(userId))
@@ -637,6 +663,8 @@ namespace Bangumi.Api.Services
                     if (response == null || response.StatusCode < 200 || response.StatusCode > 299)
                     {
                         var statusCode = response?.StatusCode ?? 0;
+                        if (logPrefix.StartsWith("User.Mono", StringComparison.Ordinal))
+                            LogUserMonoRedirect(logPrefix, uri, response);
                         throw new HttpRequestException($"Bangumi public page request failed with HTTP {statusCode}.");
                     }
                     html = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
@@ -671,6 +699,8 @@ namespace Bangumi.Api.Services
                 {
                     var statusCode = response?.StatusCode ?? 0;
                     Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] AUTHENTICATED_HTML_REQUEST_FAILED status={statusCode}");
+                    if (logPrefix.StartsWith("User.Mono", StringComparison.Ordinal))
+                        LogUserMonoRedirect(logPrefix, uri, response);
                     throw new HttpRequestException($"Bangumi authenticated timeline request failed with HTTP {statusCode}.");
                 }
 
@@ -681,6 +711,25 @@ namespace Bangumi.Api.Services
                 Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] AUTHENTICATED_HTML_REQUEST_EXCEPTION type={ex.GetType().Name}");
                 throw;
             }
+        }
+
+        private static void LogUserMonoRedirect(string logPrefix, Uri requestUri, ApiTransportResponse response)
+        {
+            var status = response?.StatusCode ?? 0;
+            var kind = "none";
+            if (status >= 300 && status < 400)
+            {
+                string location = null;
+                response.Headers?.TryGetValue("Location", out location);
+                if (string.IsNullOrWhiteSpace(location)) kind = "missing";
+                else if (!Uri.TryCreate(requestUri, location, out var target)) kind = "invalid";
+                else if (!string.Equals(target.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                         !string.Equals(target.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase)) kind = "external";
+                else if (target.AbsolutePath.StartsWith("/login", StringComparison.OrdinalIgnoreCase)) kind = "login";
+                else if (target.AbsolutePath.StartsWith("/user/", StringComparison.OrdinalIgnoreCase)) kind = "user_page";
+                else kind = "same_site_other";
+            }
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[{logPrefix}] HTML_RESPONSE status={status} redirect={kind}");
         }
 
         private async Task<T> GetPublicJsonAsync<T>(Uri uri, string logPrefix)
@@ -833,18 +882,20 @@ namespace Bangumi.Api.Services
                 Collection = dto.Collection,
                 Tags = dto.Tags ?? new List<SubjectTag>(),
                 Eps = episodesTask.Result,
-                Blogs = relatedBlogsTask.Result,
-                Staff = relatedPersons.Count == 0 ? null : relatedPersons.Select(person => new Person
+                Blogs = relatedBlogsTask.Result?.Take(5).ToList(),
+                Staff = relatedPersons.Count == 0 ? null : relatedPersons.Take(5).Select(person => new Person
                 {
                     Id = person.Id,
+                    Url = $"https://bgm.tv/person/{person.Id}",
                     Name = person.Name,
                     Images = person.Images,
                     RoleName = person.Relation,
                     Jobs = person.Career ?? new List<string>()
                 }).ToList(),
-                Characters = relatedCharacters.Count == 0 ? null : relatedCharacters.Select(character => new Character
+                Characters = relatedCharacters.Count == 0 ? null : relatedCharacters.Take(5).Select(character => new Character
                 {
                     Id = character.Id,
+                    Url = $"https://bgm.tv/character/{character.Id}",
                     Name = character.Name,
                     NameCn = character.Name,
                     Images = character.Images,
@@ -895,6 +946,149 @@ namespace Bangumi.Api.Services
                 }
             }
             return _bgmCache.UpdateSubject(subjectId, result);
+        }
+
+        private static string MonoApiPath(int id, bool isCharacter)
+        {
+            if (id <= 0) throw new ArgumentOutOfRangeException(nameof(id));
+            return $"{HOST}/v0/{(isCharacter ? "characters" : "persons")}/{id}";
+        }
+
+        public async Task<MonoDetail> MonoDetail(int id, bool isCharacter)
+        {
+            var detail = await GetReadOnlyJsonAsync<MonoDetail>(MonoApiPath(id, isCharacter));
+            if (detail != null) detail.Images?.ConvertImageHttpToHttps();
+            return detail;
+        }
+
+        public async Task<List<MonoRelatedSubject>> MonoSubjects(int id, bool isCharacter)
+        {
+            var items = await GetReadOnlyJsonAsync<List<MonoRelatedSubject>>(MonoApiPath(id, isCharacter) + "/subjects");
+            foreach (var item in items ?? new List<MonoRelatedSubject>())
+                if (item.Image != null && item.Image.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                    item.Image = "https://" + item.Image.Substring(7);
+            return items ?? new List<MonoRelatedSubject>();
+        }
+
+        public async Task<List<MonoRelatedPerson>> MonoPeople(int id, bool isCharacter)
+        {
+            var items = await GetReadOnlyJsonAsync<List<MonoRelatedPerson>>(MonoApiPath(id, isCharacter) + (isCharacter ? "/persons" : "/characters"));
+            foreach (var item in items ?? new List<MonoRelatedPerson>()) item.Images?.ConvertImageHttpToHttps();
+            return items ?? new List<MonoRelatedPerson>();
+        }
+
+        private async Task<(bool IsCollected, Uri Action)> GetMonoCollectionActionAsync(int id, bool isCharacter)
+        {
+            if (id <= 0) throw new ArgumentOutOfRangeException(nameof(id));
+            if (!_bgmOAuth.IsLogin) throw new InvalidOperationException("请先登录后使用收藏功能。");
+            var kind = isCharacter ? "character" : "person";
+            var pageUri = new Uri($"https://bgm.tv/{kind}/{id}");
+            var html = await GetAuthenticatedHtmlAsync(pageUri, "Mono.Collection");
+            Uri action = null;
+            bool? collected = null;
+            foreach (Match match in Regex.Matches(html, @"<a\b[^>]*\bhref\s*=\s*['""](?<href>[^'""]+)['""][^>]*>", RegexOptions.IgnoreCase))
+            {
+                var href = WebUtility.HtmlDecode(match.Groups["href"].Value);
+                if (!Uri.TryCreate(pageUri, href, out var candidate) ||
+                    !string.Equals(candidate.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(candidate.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase) ||
+                    !Regex.IsMatch(candidate.Query, @"(?:^\?|&)gh=[^&]+", RegexOptions.IgnoreCase)) continue;
+                var addPath = $"/{kind}/{id}/collect";
+                var removePath = $"/{kind}/{id}/erase_collect";
+                bool isRemove;
+                if (string.Equals(candidate.AbsolutePath.TrimEnd('/'), addPath, StringComparison.OrdinalIgnoreCase)) isRemove = false;
+                else if (string.Equals(candidate.AbsolutePath.TrimEnd('/'), removePath, StringComparison.OrdinalIgnoreCase)) isRemove = true;
+                else continue;
+                if (collected.HasValue && collected.Value != isRemove)
+                    throw new InvalidOperationException("页面返回了互相冲突的收藏状态。");
+                action = candidate;
+                collected = isRemove;
+            }
+            if (!collected.HasValue || action == null)
+                throw new InvalidOperationException("无法读取收藏状态，请检查网站登录状态后刷新。");
+            return (collected.Value, action);
+        }
+
+        public async Task<bool> MonoIsCollected(int id, bool isCharacter)
+        {
+            var state = await GetMonoCollectionActionAsync(id, isCharacter);
+            return state.IsCollected;
+        }
+
+        public async Task<bool> SetMonoCollected(int id, bool isCharacter, bool collected)
+        {
+            var current = await GetMonoCollectionActionAsync(id, isCharacter);
+            if (current.IsCollected == collected) return current.IsCollected;
+            var referer = $"https://bgm.tv/{(isCharacter ? "character" : "person")}/{id}";
+            var response = await SendAuthenticatedTimelineActionAsync(current.Action, "POST", null, referer, "Mono.Collection");
+            if ((response.StatusCode < 200 || response.StatusCode > 299) && response.StatusCode != 302 && response.StatusCode != 303)
+                throw new HttpRequestException($"收藏操作失败，HTTP {response.StatusCode}。");
+            var confirmed = await GetMonoCollectionActionAsync(id, isCharacter);
+            if (confirmed.IsCollected != collected) throw new InvalidOperationException("网站尚未确认收藏状态，请刷新后重试。");
+            return confirmed.IsCollected;
+        }
+
+        public async Task<List<MonoComment>> MonoComments(int id, bool isCharacter)
+        {
+            if (id <= 0) throw new ArgumentOutOfRangeException(nameof(id));
+            var uri = new Uri($"https://bgm.tv/{(isCharacter ? "character" : "person")}/{id}");
+            string html;
+            if (_bgmOAuth.IsLogin)
+            {
+                try { html = await GetAuthenticatedHtmlAsync(uri, "Mono.Comments"); }
+                catch { html = await GetPublicHtmlAsync(uri, "Mono.Comments.Public"); }
+            }
+            else html = await GetPublicHtmlAsync(uri, "Mono.Comments");
+            var comments = MonoCommentsHtmlParser.Parse(html);
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Mono.Comments] PARSED count={comments.Count}");
+            return comments;
+        }
+
+        public async Task<List<Character>> SubjectCharacters(string subjectId)
+        {
+            var items = await GetReadOnlyJsonAsync<List<V0RelatedCharacter>>(
+                $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}/characters");
+            return (items ?? new List<V0RelatedCharacter>()).Select(character =>
+            {
+                character.Images?.ConvertImageHttpToHttps();
+                return new Character
+                {
+                    Id = character.Id, Url = $"https://bgm.tv/character/{character.Id}", Name = WebUtility.HtmlDecode(character.Name),
+                    NameCn = WebUtility.HtmlDecode(character.Name), Images = character.Images,
+                    RoleName = character.Relation,
+                    Actors = (character.Actors ?? new List<V0Person>()).Select(actor =>
+                    {
+                        actor.Images?.ConvertImageHttpToHttps();
+                        return new Actor { Id = actor.Id, Name = WebUtility.HtmlDecode(actor.Name), Images = actor.Images };
+                    }).ToList()
+                };
+            }).ToList();
+        }
+
+        public async Task<List<Person>> SubjectStaff(string subjectId)
+        {
+            var items = await GetReadOnlyJsonAsync<List<V0RelatedPerson>>(
+                $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}/persons");
+            return (items ?? new List<V0RelatedPerson>()).Select(person =>
+            {
+                person.Images?.ConvertImageHttpToHttps();
+                return new Person { Id = person.Id, Url = $"https://bgm.tv/person/{person.Id}", Name = WebUtility.HtmlDecode(person.Name),
+                    Images = person.Images, RoleName = person.Relation, Jobs = person.Career ?? new List<string>() };
+            }).ToList();
+        }
+
+        public async Task<List<Blog>> SubjectReviews(string subjectId, int page = 1)
+        {
+            if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
+            var uri = new Uri($"https://bgm.tv/subject/{Uri.EscapeDataString(subjectId)}/reviews/{page}.html");
+            string html;
+            if (_bgmOAuth.IsLogin)
+            {
+                try { html = await GetAuthenticatedHtmlAsync(uri, "Subject.Reviews"); }
+                catch { html = await GetPublicHtmlAsync(uri, "Subject.Reviews.Public"); }
+            }
+            else html = await GetPublicHtmlAsync(uri, "Subject.Reviews");
+            return UserBlogsHtmlParser.ParseSubjectReviews(html);
         }
 
         private async Task<List<Blog>> GetRelatedBlogsAsync(string subjectId)

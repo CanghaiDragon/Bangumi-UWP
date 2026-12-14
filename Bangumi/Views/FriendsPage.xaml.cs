@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media.Animation;
+using Windows.UI.Xaml.Navigation;
 
 namespace Bangumi.Views
 {
@@ -15,6 +16,7 @@ namespace Bangumi.Views
     {
         public FriendsViewModel ViewModel { get; } = new FriendsViewModel();
         private bool _loaded;
+        private string _userName;
         public bool IsLoading => ViewModel.IsLoading;
 
         public FriendsPage()
@@ -22,7 +24,25 @@ namespace Bangumi.Views
             InitializeComponent();
         }
 
+        protected override async void OnNavigatedTo(NavigationEventArgs e)
+        {
+            var userName = e.Parameter as string;
+            if (!string.Equals(_userName, userName, StringComparison.OrdinalIgnoreCase))
+            {
+                _userName = userName;
+                _loaded = false;
+                ViewModel.ResetForUser(userName);
+            }
+            base.OnNavigatedTo(e);
+            if (IsLoaded) await LoadPageAsync();
+        }
+
         private async void Page_Loaded(object sender, RoutedEventArgs e)
+        {
+            await LoadPageAsync();
+        }
+
+        private async Task LoadPageAsync()
         {
             if (!BangumiApi.BgmOAuth.IsLogin)
             {
@@ -33,7 +53,7 @@ namespace Bangumi.Views
             _loaded = true;
             try
             {
-                await ViewModel.LoadAsync();
+                await ViewModel.LoadAsync(_userName);
             }
             catch (Exception ex)
             {
@@ -45,7 +65,7 @@ namespace Bangumi.Views
 
         public async Task Refresh()
         {
-            await ViewModel.LoadAsync();
+            await ViewModel.LoadAsync(_userName);
             MainPage.RootPage.PageStatusChanged();
         }
 

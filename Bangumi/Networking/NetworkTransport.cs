@@ -36,6 +36,7 @@ namespace Bangumi.Networking
         public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
         public NetworkTransportMode Mode { get; set; } = NetworkTransportMode.System;
         public NetworkRequestCategory Category { get; set; } = NetworkRequestCategory.Api;
+        public string DiagnosticId { get; set; }
     }
 
     public sealed class NetworkResponse
@@ -155,27 +156,42 @@ namespace Bangumi.Networking
 
         public static async Task<BitmapImage> LoadBitmapViaSelectedTransportAsync(Uri uri, CancellationToken cancellationToken = default(CancellationToken), string diagnosticTag = null)
         {
+            var isTimelineAvatar = diagnosticTag == "Timeline.Avatar";
+            var diagnosticId = isTimelineAvatar ? Guid.NewGuid().ToString("N").Substring(0, 8) : null;
+            var timer = isTimelineAvatar ? Stopwatch.StartNew() : null;
             var invalidReason = GetInvalidImageUriReason(uri);
             if (invalidReason != null)
             {
+                if (isTimelineAvatar)
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Avatar:{diagnosticId}] SOURCE_INVALID reason={invalidReason}");
                 if (System.Threading.Interlocked.Exchange(ref _invalidImageSourceLogged, 1) == 0)
                     Bangumi.Api.Common.DebugOutput.WriteLine($"[Image.Transport] SOURCE_INVALID reason={invalidReason}; further invalid avatar sources are suppressed.");
                 return null;
             }
-            cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var bytes = await DownloadImageBytesAsync(uri, cancellationToken);
+                if (isTimelineAvatar)
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Avatar:{diagnosticId}] START host={uri.Host} mode={(SelectedNetworkTransport.IsEchEnabled ? "ECH" : "System")}");
                 cancellationToken.ThrowIfCancellationRequested();
+                var bytes = await DownloadImageBytesAsync(uri, cancellationToken, diagnosticId);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (isTimelineAvatar)
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Avatar:{diagnosticId}] DECODE_START bytes={bytes.Length} elapsed_ms={timer.ElapsedMilliseconds}");
                 var image = await CreateBitmapAsync(bytes);
+                if (isTimelineAvatar)
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Avatar:{diagnosticId}] DECODE_OK width={image.PixelWidth} height={image.PixelHeight} elapsed_ms={timer.ElapsedMilliseconds}");
                 return image;
             }
             catch (OperationCanceledException)
             {
+                if (isTimelineAvatar)
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Avatar:{diagnosticId}] CANCELED elapsed_ms={timer.ElapsedMilliseconds}");
                 throw;
             }
             catch (Exception ex)
             {
+                if (isTimelineAvatar)
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Avatar:{diagnosticId}] FAILED type={ex.GetType().Name} hresult=0x{ex.HResult:X8} elapsed_ms={timer.ElapsedMilliseconds}");
                 if (!string.IsNullOrWhiteSpace(diagnosticTag))
                     Bangumi.Api.Common.DebugOutput.WriteLine($"[{diagnosticTag}] IMAGE_REQUEST_FAILED host={uri.Host} type={ex.GetType().Name}");
                 else
@@ -231,7 +247,7 @@ namespace Bangumi.Networking
             return image;
         }
 
-        private static async Task<byte[]> DownloadImageBytesAsync(Uri uri, CancellationToken cancellationToken)
+        private static async Task<byte[]> DownloadImageBytesAsync(Uri uri, CancellationToken cancellationToken, string diagnosticId = null)
         {
             var response = await SelectedNetworkTransport.SendAsync(new NetworkRequest
             {
@@ -239,8 +255,15 @@ namespace Bangumi.Networking
                 Method = "GET",
                 Headers = new Dictionary<string, string> { ["Accept"] = "image/*" },
                 Timeout = TimeSpan.FromSeconds(30),
-                Category = NetworkRequestCategory.Image
+                Category = NetworkRequestCategory.Image,
+                DiagnosticId = diagnosticId
             }, cancellationToken).ConfigureAwait(false);
+            if (diagnosticId != null)
+            {
+                string contentType = null;
+                response.Headers?.TryGetValue("Content-Type", out contentType);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Avatar:{diagnosticId}] RESPONSE status={response.StatusCode} content_type={contentType ?? "unknown"} bytes={response.Body?.Length ?? 0}");
+            }
             if (!response.IsSuccessStatusCode)
                 throw new InvalidOperationException($"Image request failed with HTTP {response.StatusCode}.");
             return response.Body ?? Array.Empty<byte>();
@@ -361,6 +384,8 @@ namespace Bangumi.Networking
             if (request.Mode == NetworkTransportMode.System) return await new SystemNetworkTransport().SendAsync(request, cancellationToken).ConfigureAwait(false);
             var totalTimer = Stopwatch.StartNew();
             var diagnosticId = Guid.NewGuid().ToString("N").Substring(0, 8);
+            if (!string.IsNullOrEmpty(request.DiagnosticId))
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Avatar:{request.DiagnosticId}] ECH_REQUEST ech_id={diagnosticId}");
             var category = request.Category == NetworkRequestCategory.Image ? "image" : "api";
             var slots = request.Category == NetworkRequestCategory.Image ? ImageRequestSlots : ApiRequestSlots;
             var slotLimit = request.Category == NetworkRequestCategory.Image ? 4 : 2;

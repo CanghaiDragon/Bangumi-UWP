@@ -19,6 +19,7 @@ namespace Bangumi.ViewModels
 
         private User _user;
         private int _currentUserId;
+        private int _loadGeneration;
         public User User
         {
             get => _user;
@@ -83,15 +84,18 @@ namespace Bangumi.ViewModels
         public async Task InitializeAsync(string userId = null)
         {
             if (!BangumiApi.BgmOAuth.IsLogin) return;
+            var generation = ++_loadGeneration;
             IsLoading = true;
             try
             {
                 _currentUserId = BangumiApi.BgmOAuth.MyToken.UserId;
-                User = string.IsNullOrWhiteSpace(userId)
+                var user = string.IsNullOrWhiteSpace(userId)
                     ? await BangumiApi.BgmApi.User()
                     : await BangumiApi.BgmApi.User(userId);
-
-                var profile = await BangumiApi.BgmApi.UserProfile(User.UserName);
+                if (generation != _loadGeneration) return;
+                User = user;
+                var profile = await BangumiApi.BgmApi.UserProfile(user.UserName);
+                if (generation != _loadGeneration) return;
                 Introduction = string.IsNullOrWhiteSpace(profile?.Introduction)
                     ? "（没有填写简介）"
                     : profile.Introduction;
@@ -108,18 +112,21 @@ namespace Bangumi.ViewModels
             }
             catch (Exception ex)
             {
+                if (generation != _loadGeneration) return;
                 Introduction = "简介和统计信息暂时无法加载。";
                 IntroductionDocument = CreateIntroductionDocument(System.Net.WebUtility.HtmlEncode(Introduction));
                 Bangumi.Api.Common.DebugOutput.WriteLine($"[TimeMachine] PROFILE_FAILED type={ex.GetType().Name}");
             }
             finally
             {
-                IsLoading = false;
+                if (generation == _loadGeneration) IsLoading = false;
             }
         }
 
         public void ResetForNewUser()
         {
+            _loadGeneration++;
+            IsLoading = false;
             User = null;
             Introduction = "正在加载简介…";
             IntroductionDocument = CreateIntroductionDocument(string.Empty);

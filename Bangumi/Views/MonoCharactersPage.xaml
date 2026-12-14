@@ -1,0 +1,27 @@
+<Page x:Class="Bangumi.Views.MonoCharactersPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:models="using:Bangumi.Api.Models"
+      xmlns:controls="using:Bangumi.Controls"
+      Background="{ThemeResource SystemChromeLowColor}">
+    <Page.Resources>
+        <DataTemplate x:Key="CharacterTemplate" x:DataType="models:MonoRelatedPerson">
+            <Button Click="Character_Click" Background="Transparent" BorderThickness="0" Padding="4" HorizontalContentAlignment="Stretch">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="55"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <controls:BangumiImageEx Width="55" Height="55" Source="{x:Bind Image}" ForceSelectedTransport="True" IsCacheEnabled="True" Stretch="UniformToFill" PlaceholderSource="ms-appx:///Assets/resource/akkarin.jpg"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{x:Bind Context}" TextTrimming="CharacterEllipsis" Opacity="0.7"/>
+                    </StackPanel>
+                </Grid>
+            </Button>
+        </DataTemplate>
+    </Page.Resources>
+    <Grid Padding="20" RowSpacing="12">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TextBlock Text="出演角色" FontSize="24"/>
+        <ListView x:Name="CharactersList" Grid.Row="1" ItemTemplate="{StaticResource CharacterTemplate}" SelectionMode="None" HorizontalContentAlignment="Stretch"/>
+        <Button x:Name="MoreButton" Grid.Row="2" Content="加载更多" Click="MoreButton_Click" HorizontalAlignment="Center"/>
+    </Grid>
+</Page>

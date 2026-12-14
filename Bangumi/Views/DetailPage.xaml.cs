@@ -32,6 +32,18 @@ namespace Bangumi.Views
             ViewModel = e.Parameter as DetailViewModel;
         }
 
+        private void ShowAllButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.Tag is string section && !string.IsNullOrWhiteSpace(ViewModel?.SubjectId))
+                Frame.Navigate(typeof(SubjectRelatedPage), new SubjectRelatedPageArgs { SubjectId = ViewModel.SubjectId, Section = section });
+        }
+
+        private void MonoItem_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            if (sender is RelativePanel panel && panel.DataContext is int id && id > 0 && panel.Tag is string type)
+                Frame.Navigate(typeof(MonoDetailPage), new MonoDetailPageArgs { Id = id, IsCharacter = type == "character" });
+        }
+
         private async void ItemsRepeater_Tapped(object sender, TappedRoutedEventArgs e)
         {
             if (sender is RelativePanel panel)

@@ -10,6 +10,7 @@ namespace Bangumi.Api.Services
         Task<User> User(int userId);
         Task<User> User(string userId);
         Task<List<UserFriend>> UserFriends(string userId);
+        Task<List<UserMonoItem>> UserMono(string userId, bool isCharacter, int page = 1);
         Task<List<UserBlogEntry>> UserBlogs(string username, int page = 1);
         Task<UserBlogDetail> UserBlog(int blogId, bool useWebsiteSession = false);
         Task<bool> ReplyToBlog(int blogId, string content, string formHash);
@@ -27,6 +28,15 @@ namespace Bangumi.Api.Services
         Task<bool> LikeTimeline(PublicTimelineEntry entry, string value);
         Task<bool> LikeTimeline(PublicTimelineReaction reaction);
         Task<SubjectLarge> Subject(string subjectId);
+        Task<List<Character>> SubjectCharacters(string subjectId);
+        Task<List<Person>> SubjectStaff(string subjectId);
+        Task<List<Blog>> SubjectReviews(string subjectId, int page = 1);
+        Task<MonoDetail> MonoDetail(int id, bool isCharacter);
+        Task<List<MonoRelatedSubject>> MonoSubjects(int id, bool isCharacter);
+        Task<List<MonoRelatedPerson>> MonoPeople(int id, bool isCharacter);
+        Task<List<MonoComment>> MonoComments(int id, bool isCharacter);
+        Task<bool> MonoIsCollected(int id, bool isCharacter);
+        Task<bool> SetMonoCollected(int id, bool isCharacter, bool collected);
         Task<SubjectLarge> SubjectEp(string subjectId);
         Task<UserPrivacy> GetPrivacyAsync();
         Task<UserPrivacy> UpdateShowNsfwSubjectAsync(bool enabled);

@@ -16,10 +16,12 @@
 
     <Page.Resources>
         <MenuFlyout x:Key="AccountFlyout">
-            <MenuFlyoutItem Text="时光机" Click="TimeMachineMenuItem_Click"/>
-            <MenuFlyoutItem Text="我的日志" Click="MyBlogsMenuItem_Click"/>
-            <MenuFlyoutItem Text="退出登录" Click="LogoutMenuItem_Click"/>
-            <MenuFlyoutItem Text="登录并授权" Click="TransportProbeMenuItem_Click"/>
+            <MenuFlyoutItem Text="时光机" Tag="logged-in" Click="TimeMachineMenuItem_Click"/>
+            <MenuFlyoutItem Text="我的好友" Tag="logged-in" Click="FriendsMenuItem_Click"/>
+            <MenuFlyoutItem Text="我的人物" Tag="logged-in" Click="MyMonoMenuItem_Click"/>
+            <MenuFlyoutItem Text="我的日志" Tag="logged-in" Click="MyBlogsMenuItem_Click"/>
+            <MenuFlyoutItem Text="退出登录" Tag="logged-in" Click="LogoutMenuItem_Click"/>
+            <MenuFlyoutItem Text="登录并授权" Tag="logged-out" Click="TransportProbeMenuItem_Click"/>
         </MenuFlyout>
     </Page.Resources>
 

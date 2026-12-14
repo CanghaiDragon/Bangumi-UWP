@@ -157,6 +157,21 @@ namespace Bangumi.Views
             }
         }
 
+        private void TimelineAvatarButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(sender is Button button) || !(button.DataContext is PublicTimelineEntry entry) ||
+                !Uri.TryCreate(entry.UserUrl, UriKind.Absolute, out var uri) ||
+                !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(uri.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase)) return;
+
+            var segments = uri.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length != 2 || !string.Equals(segments[0], "user", StringComparison.OrdinalIgnoreCase)) return;
+            var userId = Uri.UnescapeDataString(segments[1]);
+            if (string.IsNullOrWhiteSpace(userId) || userId.IndexOfAny(new[] { '/', '\\' }) >= 0) return;
+
+            MainPage.RootPage?.NavigateToSidePage(typeof(TimeMachinePage), userId);
+        }
+
         private void TimelineSubjectButton_Click(object sender, RoutedEventArgs e)
         {
             if (sender is Button button && button.DataContext is PublicTimelineEntry entry &&
@@ -173,6 +188,16 @@ namespace Bangumi.Views
             {
                 MainPage.RootPage?.NavigateToEpisodePage(subjectId, Frame);
             }
+        }
+
+        private void TimelineTargetButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(sender is Button button) || !(button.DataContext is PublicTimelineTarget target) || target.Id <= 0) return;
+            if (target.Kind == "blog")
+                MainPage.RootPage?.NavigateToSidePage(typeof(BlogDetailPage), target.Id);
+            else if (target.Kind == "character" || target.Kind == "person")
+                MainPage.RootPage?.NavigateToSidePage(typeof(MonoDetailPage),
+                    new MonoDetailPageArgs { Id = target.Id, IsCharacter = target.Kind == "character" });
         }
 
         private async void TimelineLikeButton_Click(object sender, RoutedEventArgs e)

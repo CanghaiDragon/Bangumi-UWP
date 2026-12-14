@@ -17,6 +17,7 @@
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <appcontrols:BangumiImageEx Width="64" Height="64" Source="{x:Bind Avatar}"
+                                            DiagnosticTag="Friends.Avatar"
                                             ForceSelectedTransport="True" IsCacheEnabled="True"
                                             PlaceholderSource="ms-appx:///Assets/resource/akkarin.jpg"
                                             CornerRadius="32" Stretch="UniformToFill"/>
@@ -31,7 +32,7 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,0,0,14">
-            <TextBlock Text="好友" FontSize="24" VerticalAlignment="Center"/>
+            <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" FontSize="24" VerticalAlignment="Center"/>
             <TextBlock Text="{x:Bind ViewModel.FriendCountText, Mode=OneWay}" VerticalAlignment="Center"
                        Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"/>
             <ProgressRing Width="24" Height="24" IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}"

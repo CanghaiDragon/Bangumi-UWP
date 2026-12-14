@@ -662,6 +662,7 @@ namespace Bangumi.ViewModels
             string info = string.Join(Environment.NewLine, infoList.Select(it => it.Item1 + "：" + it.Item2));
             Detail = new DetailViewModel
             {
+                SubjectId = subject.Id.ToString(),
                 Name = subject.Name,
                 NameCn = subject.NameCn,
                 Summary = subject.Summary,

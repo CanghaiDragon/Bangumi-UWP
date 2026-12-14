@@ -6,6 +6,10 @@ namespace Bangumi.ViewModels
 {
     public class DetailViewModel
     {
+        public string SubjectId { get; set; }
+        public List<Character> CharacterPreview => Characters?.Take(5).ToList();
+        public List<Person> StaffPreview => Staffs?.Take(5).ToList();
+        public List<Blog> BlogPreview => Blogs?.Take(5).ToList();
         public string Name { get; set; }
         public string NameCn { get; set; }
         public string Info { get; set; }

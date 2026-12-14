@@ -309,11 +309,22 @@ namespace Bangumi
             PageStatusChanged();
         }
 
-        /// <summary>
-        /// 点击登录按钮，根据登录状态执行不同操作。
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
+        private async void MyMonoMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (BangumiApi.BgmOAuth.IsLogin)
+                NavigateToSidePage(typeof(MyMonoPage));
+            else
+                await ShowLoginDialogAsync();
+        }
+
+        private async void FriendsMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (BangumiApi.BgmOAuth.IsLogin)
+                NavigateToSidePage(typeof(FriendsPage));
+            else
+                await ShowLoginDialogAsync();
+        }
+
         private async void TimeMachineMenuItem_Click(object sender, RoutedEventArgs e)
         {
             if (BangumiApi.BgmOAuth.IsLogin)
@@ -353,10 +364,13 @@ namespace Bangumi
         private void LoginButton_Click(object sender, RoutedEventArgs e)
         {
             var isLoggedIn = BangumiApi.BgmOAuth.IsLogin;
-            AccountFlyout.Items[0].Visibility = isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
-            AccountFlyout.Items[1].Visibility = isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
-            AccountFlyout.Items[2].Visibility = isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
-            AccountFlyout.Items[3].Visibility = isLoggedIn ? Visibility.Collapsed : Visibility.Visible;
+            foreach (var item in AccountFlyout.Items)
+            {
+                if (item.Tag as string == "logged-in")
+                    item.Visibility = isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
+                else if (item.Tag as string == "logged-out")
+                    item.Visibility = isLoggedIn ? Visibility.Collapsed : Visibility.Visible;
+            }
             AccountFlyout.ShowAt(LoginButton);
         }
 

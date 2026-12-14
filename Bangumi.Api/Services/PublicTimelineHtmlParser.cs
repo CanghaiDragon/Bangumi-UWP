@@ -105,6 +105,21 @@ namespace Bangumi.Api.Services
                     AddTimelineSubject(subjects, subjectIds, GetAttribute(anchor, "href"), StripMarkup(GetInnerMarkup(anchor)));
                 }
 
+                var targets = new List<PublicTimelineTarget>();
+                var targetKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var targetMarkup = row;
+                foreach (var excludedClass in new[] { "comment", "status", "tml_comment", "likes_grid", "like_dropdown", "date", "avatar" })
+                {
+                    var excluded = ExtractElementByClass(targetMarkup, excludedClass);
+                    if (!string.IsNullOrEmpty(excluded)) targetMarkup = targetMarkup.Replace(excluded, string.Empty);
+                }
+                foreach (Match anchorMatch in Regex.Matches(targetMarkup, @"<a\b[^>]*>", RegexOptions.IgnoreCase))
+                {
+                    var anchor = ExtractElementAt(targetMarkup, anchorMatch.Index, "a");
+                    if (string.IsNullOrWhiteSpace(anchor)) continue;
+                    AddTimelineTarget(targets, targetKeys, GetAttribute(anchor, "href"), StripMarkup(GetInnerMarkup(anchor)));
+                }
+
                 var card = ExtractElementByClass(info, "card") ?? string.Empty;
                 var cardTitle = ExtractElementByClass(card, "title") ?? card;
                 var cardTitleLink = Regex.Match(cardTitle,
@@ -217,8 +232,9 @@ namespace Bangumi.Api.Services
                     UserUrl = NormalizeSiteUrl(userUrl),
                     AvatarUrl = NormalizeImageUrl(avatarUrl),
                     ActivityText = action,
-                    ItemsText = subjects.Count > 0 ? string.Empty : string.Join("、", itemNames.Distinct()),
+                    ItemsText = subjects.Count > 0 || targets.Count > 0 ? string.Empty : string.Join("、", itemNames.Distinct()),
                     Subjects = subjects,
+                    Targets = targets,
                     SupplementalText = supplemental,
                     SubjectText = subjectText,
                     SubjectUrl = NormalizeSiteUrl(subjectUrl),
@@ -242,6 +258,20 @@ namespace Bangumi.Api.Services
 
             reactionDiagnostics = BuildReactionDiagnostics(likesParse, rowsWithLikeGrid, rowsMatchedToReactions);
             return entries;
+        }
+
+        private static void AddTimelineTarget(List<PublicTimelineTarget> targets, HashSet<string> keys, string url, string name)
+        {
+            if (string.IsNullOrWhiteSpace(name) ||
+                !Uri.TryCreate(NormalizeSiteUrl(url), UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) ||
+                !(string.Equals(uri.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(uri.Host, "bangumi.tv", StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(uri.Host, "chii.in", StringComparison.OrdinalIgnoreCase))) return;
+            var match = Regex.Match(uri.AbsolutePath, @"^/(?<kind>blog|character|person)/(?<id>\d+)/?$", RegexOptions.IgnoreCase);
+            if (!match.Success || !int.TryParse(match.Groups["id"].Value, out var id) || id <= 0) return;
+            var kind = match.Groups["kind"].Value.ToLowerInvariant();
+            if (keys.Add(kind + ":" + id)) targets.Add(new PublicTimelineTarget { Kind = kind, Id = id, Name = name });
         }
 
         private static void AddTimelineSubject(List<PublicTimelineSubject> subjects, HashSet<string> subjectIds, string url, string name)

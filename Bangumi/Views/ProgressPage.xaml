@@ -496,10 +496,14 @@
                                            Visibility="{x:Bind common:Converters.VisibleIf(ShowDateHeader)}"/>
                                 <Grid Margin="10,8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <appcontrols:BangumiImageEx Grid.Column="0" Width="44" Height="44"
-                                        Source="{x:Bind AvatarUrl}" ForceSelectedTransport="True"
-                                        DiagnosticTag="Timeline.Avatar" CornerRadius="22" Margin="0,0,8,0"
-                                        Stretch="UniformToFill" Visibility="{x:Bind common:Converters.VisibleIf(ShowAvatar)}"/>
+                                    <Button Grid.Column="0" Padding="0" Margin="0,0,8,0" MinWidth="0" MinHeight="0"
+                                            Background="Transparent" BorderThickness="0" Click="TimelineAvatarButton_Click"
+                                            AutomationProperties.Name="查看用户时光机"
+                                            Visibility="{x:Bind common:Converters.VisibleIf(ShowAvatar)}">
+                                        <appcontrols:BangumiImageEx Width="44" Height="44" IsCacheEnabled="True"
+                                            Source="{x:Bind AvatarUrl}" ForceSelectedTransport="True"
+                                            DiagnosticTag="Timeline.Avatar" CornerRadius="22" Stretch="UniformToFill"/>
+                                    </Button>
                                     <StackPanel Grid.Column="1" Spacing="3">
                                         <TextBlock TextWrapping="Wrap">
                                             <Run Text="{x:Bind UserName}" FontWeight="SemiBold"/>
@@ -516,6 +520,18 @@
                                             <DataTemplate x:DataType="apimodels:PublicTimelineSubject">
                                                 <Button Content="{x:Bind Name}" Tag="{x:Bind Id}"
                                                         Click="TimelineSubjectItemButton_Click"
+                                                        Padding="0,0,4,0" Margin="0" Background="Transparent"
+                                                        BorderThickness="0" Foreground="{ThemeResource SystemControlForegroundAccentBrush}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ItemsControl ItemsSource="{x:Bind Targets}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><StackPanel Orientation="Vertical"/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="apimodels:PublicTimelineTarget">
+                                                <Button Content="{x:Bind Name}" Click="TimelineTargetButton_Click"
                                                         Padding="0,0,4,0" Margin="0" Background="Transparent"
                                                         BorderThickness="0" Foreground="{ThemeResource SystemControlForegroundAccentBrush}"/>
                                             </DataTemplate>

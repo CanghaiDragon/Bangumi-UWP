@@ -19,8 +19,8 @@
     <Page.Resources>
         <ResourceDictionary>
             <DataTemplate x:Name="CrtTemplate" x:DataType="data:Character">
-                <RelativePanel DataContext="{x:Bind Url}"
-                               Tapped="ItemsRepeater_Tapped"
+                <RelativePanel DataContext="{x:Bind Id}" Tag="character"
+                               Tapped="MonoItem_Tapped"
                                PointerEntered="RelativePanel_PointerEntered"
                                PointerExited="RelativePanel_PointerExited"
                                PointerPressed="RelativePanel_PointerPressed"
@@ -41,8 +41,9 @@
                                       IsCacheEnabled="True"/>
                     <TextBlock Name="CrtNameTextBlock"
                                RelativePanel.RightOf="CrtImage"
+                               RelativePanel.AlignRightWithPanel="True"
                                RelativePanel.AlignTopWithPanel="True"
-                               TextWrapping="Wrap">
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis">
                         <Run Text="{x:Bind Name}"/>
                         <Run Text="/" 
                              Foreground="Gray"/>
@@ -53,18 +54,21 @@
                     <TextBlock Name="RoleTextBlock"
                                Text="{x:Bind RoleName}"
                                RelativePanel.RightOf="CrtImage"
+                               RelativePanel.AlignRightWithPanel="True"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                RelativePanel.Below="CrtNameTextBlock"/>
                     <TextBlock Name="ActorTextBlock"
                                Text="{x:Bind viewmodel:DetailViewModel.ActorListToString(Actors)}"
-                               TextWrapping="Wrap"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                RelativePanel.RightOf="CrtImage"
+                               RelativePanel.AlignRightWithPanel="True"
                                RelativePanel.Below="RoleTextBlock"/>
                 </RelativePanel>
             </DataTemplate>
 
             <DataTemplate x:Name="StaffTemplate" x:DataType="data:Person">
-                <RelativePanel DataContext="{x:Bind Url}"
-                               Tapped="ItemsRepeater_Tapped"
+                <RelativePanel DataContext="{x:Bind Id}" Tag="person"
+                               Tapped="MonoItem_Tapped"
                                PointerEntered="RelativePanel_PointerEntered"
                                PointerExited="RelativePanel_PointerExited"
                                PointerPressed="RelativePanel_PointerPressed"
@@ -230,7 +234,7 @@
                            Visibility="{x:Bind common:Converters.CollapsedIfNull(ViewModel.Characters)}"
                            Foreground="{StaticResource BangumiPinkBrush}"
                            Padding="0,15,0,0"><Bold>角色资料</Bold></TextBlock>
-                <ItemsControl ItemsSource="{x:Bind ViewModel.Characters}"
+                <ItemsControl ItemsSource="{x:Bind ViewModel.CharacterPreview}"
                               ItemTemplate="{StaticResource CrtTemplate}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -238,6 +242,7 @@
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>
+                <Button Content="查看全部角色" Tag="characters" Click="ShowAllButton_Click" HorizontalAlignment="Left"/>
 
                 <!-- 关联日志（网页端称为评论） -->
                 <TextBlock LineHeight="34"
@@ -245,7 +250,7 @@
                            Visibility="{x:Bind common:Converters.CollapsedIfNull(ViewModel.Blogs)}"
                            Foreground="{StaticResource BangumiPinkBrush}"
                            Padding="0,15,0,0"><Bold>评论</Bold></TextBlock>
-                <ItemsControl ItemsSource="{x:Bind ViewModel.Blogs}"
+                <ItemsControl ItemsSource="{x:Bind ViewModel.BlogPreview}"
                               ItemTemplate="{StaticResource BlogTemplate}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -253,6 +258,7 @@
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>
+                <Button Content="查看全部评论" Tag="reviews" Click="ShowAllButton_Click" HorizontalAlignment="Left"/>
 
                 <!-- 演职资料 -->
                 <TextBlock LineHeight="34"
@@ -260,7 +266,7 @@
                            Visibility="{x:Bind common:Converters.CollapsedIfNull(ViewModel.Staffs)}"
                            Foreground="{StaticResource BangumiPinkBrush}"
                            Padding="0,15,0,0"><Bold>演职资料</Bold></TextBlock>
-                <ItemsControl ItemsSource="{x:Bind ViewModel.Staffs}"
+                <ItemsControl ItemsSource="{x:Bind ViewModel.StaffPreview}"
                               ItemTemplate="{StaticResource StaffTemplate}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -268,6 +274,7 @@
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>
+                <Button Content="查看全部演职人员" Tag="staff" Click="ShowAllButton_Click" HorizontalAlignment="Left"/>
 
                 <!-- 讨论版 -->
                 <TextBlock LineHeight="34"

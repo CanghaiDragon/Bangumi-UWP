@@ -205,6 +205,24 @@
     <Compile Include="Views\DetailPage.xaml.cs">
       <DependentUpon>DetailPage.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Views\SubjectRelatedPage.xaml.cs">
+      <DependentUpon>SubjectRelatedPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\MonoDetailPage.xaml.cs">
+      <DependentUpon>MonoDetailPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\MonoCharactersPage.xaml.cs">
+      <DependentUpon>MonoCharactersPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\MonoSubjectsPage.xaml.cs">
+      <DependentUpon>MonoSubjectsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\MonoCommentsPage.xaml.cs">
+      <DependentUpon>MonoCommentsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\MyMonoPage.xaml.cs">
+      <DependentUpon>MyMonoPage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Views\EpisodePage.xaml.cs">
       <DependentUpon>EpisodePage.xaml</DependentUpon>
     </Compile>
@@ -365,6 +383,30 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Views\DetailPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\SubjectRelatedPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\MonoDetailPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\MonoCharactersPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\MonoSubjectsPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\MonoCommentsPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\MyMonoPage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

@@ -22,7 +22,7 @@ namespace Bangumi.Views
             InitializeComponent();
         }
 
-        protected override void OnNavigatedTo(NavigationEventArgs e)
+        protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
             var requestedUserId = e.Parameter as string;
             if (!string.Equals(_requestedUserId, requestedUserId, StringComparison.Ordinal))
@@ -32,9 +32,16 @@ namespace Bangumi.Views
                 ViewModel.ResetForNewUser();
             }
             base.OnNavigatedTo(e);
+            if (IsLoaded)
+                await InitializePageAsync();
         }
 
         private async void Page_Loaded(object sender, RoutedEventArgs e)
+        {
+            await InitializePageAsync();
+        }
+
+        private async Task InitializePageAsync()
         {
             if (!BangumiApi.BgmOAuth.IsLogin)
             {
@@ -43,7 +50,9 @@ namespace Bangumi.Views
             }
             if (_initialized) return;
             _initialized = true;
+            var requestedUserId = _requestedUserId;
             await ViewModel.InitializeAsync(_requestedUserId);
+            if (!string.Equals(requestedUserId, _requestedUserId, StringComparison.Ordinal)) return;
             LoadIntroductionMarkup();
             MainPage.RootPage.PageStatusChanged();
         }
@@ -83,7 +92,8 @@ namespace Bangumi.Views
 
         private void FriendsButton_Click(object sender, RoutedEventArgs e)
         {
-            Frame.Navigate(typeof(FriendsPage), null, new DrillInNavigationTransitionInfo());
+            if (!string.IsNullOrWhiteSpace(ViewModel.User?.UserName))
+                Frame.Navigate(typeof(FriendsPage), ViewModel.User.UserName, new DrillInNavigationTransitionInfo());
         }
 
     }

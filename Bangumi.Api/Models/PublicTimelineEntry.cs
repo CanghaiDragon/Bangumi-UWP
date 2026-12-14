@@ -18,6 +18,7 @@ namespace Bangumi.Api.Models
         public string ActivityText { get; set; }
         public string ItemsText { get; set; }
         public List<PublicTimelineSubject> Subjects { get; set; } = new List<PublicTimelineSubject>();
+        public List<PublicTimelineTarget> Targets { get; set; } = new List<PublicTimelineTarget>();
         public string SupplementalText { get; set; }
         public string SubjectText { get; set; }
         public string SubjectUrl { get; set; }
@@ -42,6 +43,13 @@ namespace Bangumi.Api.Models
         public string Id { get; set; }
         public string Name { get; set; }
         public string Url { get; set; }
+    }
+
+    public class PublicTimelineTarget
+    {
+        public string Kind { get; set; }
+        public int Id { get; set; }
+        public string Name { get; set; }
     }
 
     public class PublicTimelineReply
