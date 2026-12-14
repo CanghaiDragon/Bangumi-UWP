@@ -95,6 +95,62 @@ namespace Bangumi.Views
             UpdateProgressSection();
         }
 
+        private async void NewTimelineSay_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isTimelineActionRunning) return;
+            if (!BangumiApi.BgmOAuth.IsLogin)
+            {
+                await MainPage.RootPage.ShowLoginDialogAsync();
+                UpdateProgressSection();
+                if (!BangumiApi.BgmOAuth.IsLogin) return;
+            }
+
+            var input = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+                MinHeight = 120, PlaceholderText = "写下吐槽" };
+            var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            var content = new StackPanel { Spacing = 8 };
+            content.Children.Add(input);
+            content.Children.Add(Bangumi.Controls.BangumiEmoji.CreatePicker(input));
+            content.Children.Add(error);
+            var dialog = new ContentDialog
+            {
+                Title = "新建吐槽", Content = content, PrimaryButtonText = "发送",
+                CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot
+            };
+            var sent = false;
+            dialog.PrimaryButtonClick += async (senderDialog, args) =>
+            {
+                if (string.IsNullOrWhiteSpace(input.Text))
+                {
+                    args.Cancel = true;
+                    error.Text = "请输入吐槽内容。";
+                    return;
+                }
+                var deferral = args.GetDeferral();
+                _isTimelineActionRunning = true;
+                senderDialog.IsPrimaryButtonEnabled = false;
+                error.Text = "正在发送…";
+                try
+                {
+                    sent = await BangumiApi.BgmApi.CreateTimelineSay(input.Text);
+                }
+                catch (Exception ex)
+                {
+                    args.Cancel = true;
+                    error.Text = ex.Message;
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Say] SEND_FAILED type={ex.GetType().Name}");
+                }
+                finally
+                {
+                    senderDialog.IsPrimaryButtonEnabled = true;
+                    _isTimelineActionRunning = false;
+                    deferral.Complete();
+                }
+            };
+            await dialog.ShowAsync();
+            if (sent) await LoadTimelineAsync(true);
+        }
+
         private async void RefreshTimelineButton_Click(object sender, RoutedEventArgs e)
         {
             await LoadTimelineAsync(true);
@@ -364,7 +420,9 @@ namespace Bangumi.Views
                             Text = string.IsNullOrWhiteSpace(reply.UserName) ? "用户" : reply.UserName,
                             FontWeight = Windows.UI.Text.FontWeights.SemiBold
                         });
-                        row.Children.Add(new TextBlock { Text = reply.Content, TextWrapping = TextWrapping.Wrap });
+                        var replyText = new TextBlock { TextWrapping = TextWrapping.Wrap };
+                        Bangumi.Controls.BangumiEmoji.SetText(replyText, reply.Content);
+                        row.Children.Add(replyText);
                         if (!string.IsNullOrWhiteSpace(reply.UserId))
                         {
                             var replyButton = new Button

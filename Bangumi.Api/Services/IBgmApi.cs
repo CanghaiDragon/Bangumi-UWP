@@ -22,6 +22,8 @@ namespace Bangumi.Api.Services
         Task<Collection> Collections(string username, SubjectType subjectType, CollectionStatusType status, int offset, int limit);
         Task<UserProfileHtml> UserProfile(string username);
         Task<List<PublicTimelineEntry>> PublicTimeline(PublicTimelineScope scope = PublicTimelineScope.All, int page = 1);
+        Task<List<PublicTimelineEntry>> UserTimeline(string username, int page = 1);
+        Task<bool> CreateTimelineSay(string content);
         Task<List<PublicTimelineReply>> TimelineReplies(PublicTimelineEntry entry);
         Task<bool> ReplyToTimeline(PublicTimelineEntry entry, string content);
         Task<bool> ReplyToTimeline(PublicTimelineEntry entry, string content, PublicTimelineReply replyTo);

@@ -90,6 +90,23 @@ namespace Bangumi.Views
                 Frame.Navigate(typeof(MyBlogsPage), ViewModel.User, new DrillInNavigationTransitionInfo());
         }
 
+        private void TimelineButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(ViewModel.User?.UserName)) return;
+            try
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine("[Timeline.User.UI] NAVIGATE_START");
+                MainPage.RootPage?.NavigateToSidePage(typeof(UserTimelinePage), ViewModel.User.UserName,
+                    preserveBackStack: MainPage.RootPage.IsRightContentFrame(Frame));
+                Bangumi.Api.Common.DebugOutput.WriteLine("[Timeline.User.UI] NAVIGATE_RETURNED");
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.User.UI] NAVIGATE_FAILED type={ex.GetType().Name} hresult=0x{ex.HResult:X8}");
+                NotificationHelper.Notify("无法打开时间胶囊，请稍后重试。", Bangumi.Controls.NotifyType.Error);
+            }
+        }
+
         private void FriendsButton_Click(object sender, RoutedEventArgs e)
         {
             if (!string.IsNullOrWhiteSpace(ViewModel.User?.UserName))

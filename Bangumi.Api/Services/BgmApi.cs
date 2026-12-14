@@ -410,6 +410,47 @@ namespace Bangumi.Api.Services
             return entries;
         }
 
+        public async Task<List<PublicTimelineEntry>> UserTimeline(string username, int page = 1)
+        {
+            if (string.IsNullOrWhiteSpace(username)) throw new ArgumentException("A Bangumi username is required.", nameof(username));
+            if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
+            var uri = new Uri($"https://bgm.tv/user/{Uri.EscapeDataString(username)}/timeline?type=all&page={page}&ajax=1");
+            var html = _bgmOAuth.IsLogin
+                ? await GetAuthenticatedHtmlAsync(uri, "Timeline.User")
+                : await GetPublicHtmlAsync(uri, "Timeline.User");
+            var entries = PublicTimelineHtmlParser.Parse(html, page, true, out var diagnostics);
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.User] PARSED page={page} entries={entries.Count} {diagnostics}");
+            return entries;
+        }
+
+        public async Task<bool> CreateTimelineSay(string content)
+        {
+            if (!_bgmOAuth.IsLogin) throw new InvalidOperationException("请先登录后发表吐槽。");
+            if (string.IsNullOrWhiteSpace(content)) throw new ArgumentException("吐槽内容不能为空。", nameof(content));
+            var formHash = await GetTimelineActionFormHashAsync();
+            var body = await EncodeFormAsync(new[]
+            {
+                new KeyValuePair<string, string>("say_input", content.Trim()),
+                new KeyValuePair<string, string>("formhash", formHash),
+                new KeyValuePair<string, string>("submit", "submit")
+            });
+            var response = await SendAuthenticatedTimelineActionAsync(
+                new Uri("https://bgm.tv/update/user/say?ajax=1"), "POST", body,
+                "https://bgm.tv/timeline?type=say", "Timeline.Say");
+            ValidateTimelineActionResponse(response, "吐槽发送失败。");
+            try
+            {
+                using (var document = JsonDocument.Parse(response.Body ?? Array.Empty<byte>()))
+                {
+                    if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                        document.RootElement.TryGetProperty("status", out var status) &&
+                        status.ValueKind == JsonValueKind.String && status.GetString() == "ok") return true;
+                }
+            }
+            catch (JsonException) { }
+            throw new InvalidOperationException("服务器未确认发送结果，请检查个人时间胶囊后再试。");
+        }
+
         public async Task<bool> ReplyToTimeline(PublicTimelineEntry entry, string content)
         {
             return await ReplyToTimeline(entry, content, (PublicTimelineReply)null);
@@ -467,18 +508,20 @@ namespace Bangumi.Api.Services
         {
             if (entry == null)
                 throw new ArgumentNullException(nameof(entry));
-            return await LikeTimeline(entry.LikeMainId, entry.LikeRelatedId, value);
+            return await LikeTimeline(entry.LikeMainId, entry.LikeRelatedId, value, entry.LikeType);
         }
 
         public async Task<bool> LikeTimeline(PublicTimelineReaction reaction)
         {
             if (reaction == null)
                 throw new ArgumentNullException(nameof(reaction));
-            return await LikeTimeline(reaction.MainId, reaction.RelatedId, reaction.Value);
+            return await LikeTimeline(reaction.MainId, reaction.RelatedId, reaction.Value, reaction.LikeType);
         }
 
-        private async Task<bool> LikeTimeline(string mainId, string relatedIdValue, string value)
+        private async Task<bool> LikeTimeline(string mainId, string relatedIdValue, string value, int likeType)
         {
+            if (likeType != 40 && likeType != 50)
+                throw new ArgumentException("不支持此表情类型。", nameof(likeType));
             if (!long.TryParse(mainId, out var timelineId) || timelineId <= 0)
                 throw new ArgumentException("这条动态缺少有效的编号，无法发表情。", nameof(mainId));
             if (!long.TryParse(relatedIdValue, out var relatedId) || relatedId <= 0)
@@ -487,7 +530,7 @@ namespace Bangumi.Api.Services
                 throw new ArgumentException("不支持此表情。", nameof(value));
 
             var formHash = await GetTimelineActionFormHashAsync();
-            var uri = new Uri("https://bgm.tv/like?type=40&main_id=" + timelineId + "&id=" + relatedId +
+            var uri = new Uri("https://bgm.tv/like?type=" + likeType + "&main_id=" + timelineId + "&id=" + relatedId +
                 "&value=" + Uri.EscapeDataString(value) + "&gh=" + Uri.EscapeDataString(formHash) + "&ajax=1");
             var response = await SendAuthenticatedTimelineActionAsync(uri, "POST", null,
                 "https://bgm.tv/timeline", "Timeline.Like");

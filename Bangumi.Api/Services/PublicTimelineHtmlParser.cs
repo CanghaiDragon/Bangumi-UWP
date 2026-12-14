@@ -145,28 +145,42 @@ namespace Bangumi.Api.Services
                 var likeGrid = ExtractElementByClass(row, "likes_grid") ?? string.Empty;
                 if (!string.IsNullOrEmpty(likeGrid)) rowsWithLikeGrid++;
                 var likeDropdown = ExtractElementByClass(row, "like_dropdown") ?? string.Empty;
-                var likeRelatedId = Regex.Replace(GetAttribute(Regex.Match(likeGrid, @"<[^>]+>").Value, "id") ?? string.Empty,
+                var gridId = GetAttribute(Regex.Match(likeGrid, @"<[^>]+>").Value, "id") ?? string.Empty;
+                var likeRelatedId = Regex.Replace(gridId,
                     "^likes_grid_", string.Empty, RegexOptions.IgnoreCase);
                 if (string.IsNullOrWhiteSpace(likeRelatedId))
                     likeRelatedId = GetAttribute(Regex.Match(likeDropdown, @"<[^>]+>").Value, "data-like-related-id");
                 var dropdownMainId = GetAttribute(Regex.Match(likeDropdown, @"<[^>]+>").Value, "data-like-main-id");
                 var likeTypeText = GetAttribute(Regex.Match(likeDropdown, @"<[^>]+>").Value, "data-like-type");
+#if BANGUMI_DEBUG_OUTPUT
+                var reactionMatchSource = "none";
+#endif
                 List<PublicTimelineReaction> rowReactions;
                 if (!string.IsNullOrWhiteSpace(likeRelatedId) &&
                     likesParse.ByLookupId.TryGetValue(likeRelatedId, out var relatedReactions))
                 {
                     rowReactions = relatedReactions;
+#if BANGUMI_DEBUG_OUTPUT
+                    reactionMatchSource = "related_id";
+#endif
                 }
                 else if (!likesParse.ByLookupId.TryGetValue(rowId, out rowReactions))
                 {
                     rowReactions = new List<PublicTimelineReaction>();
                 }
+#if BANGUMI_DEBUG_OUTPUT
+                else reactionMatchSource = "row_id";
+#endif
                 if (rowReactions.Count > 0) rowsMatchedToReactions++;
                 var likeMainId = !string.IsNullOrWhiteSpace(dropdownMainId)
                     ? dropdownMainId
                     : rowReactions.Count > 0 && !string.IsNullOrWhiteSpace(rowReactions[0].MainId)
                     ? rowReactions[0].MainId
                     : rowId;
+#if BANGUMI_DEBUG_OUTPUT
+                var mainSource = !string.IsNullOrWhiteSpace(dropdownMainId) ? "dropdown" :
+                    rowReactions.Count > 0 && !string.IsNullOrWhiteSpace(rowReactions[0].MainId) ? "payload" : "row";
+#endif
                 foreach (var reaction in rowReactions)
                 {
                     if (string.IsNullOrWhiteSpace(reaction.MainId)) reaction.MainId = likeMainId;
@@ -203,14 +217,15 @@ namespace Bangumi.Api.Services
                 if (dateMeta.Contains("mobile")) time += " · mobile";
                 if (dateMeta.Contains("api")) time += " · api";
                 time = time.Replace("小时", "时").Replace("分钟", "分");
-                var comment = StripMarkup(ExtractElementByClass(row, "comment") ?? string.Empty);
-                var replyContent = StripMarkup(ExtractElementByClass(row, "status") ?? string.Empty);
+                var comment = StripTimelineContent(ExtractElementByClass(row, "comment") ?? string.Empty);
+                var replyContent = StripTimelineContent(ExtractElementByClass(row, "status") ?? string.Empty);
                 if (string.Equals(comment, replyContent, StringComparison.Ordinal)) replyContent = string.Empty;
                 var replyAnchor = ExtractElementByClass(row, "tml_comment") ?? string.Empty;
                 var replyCount = StripMarkup(replyAnchor);
                 var replyUrl = NormalizeSiteUrl(GetAttribute(replyAnchor, "href"));
                 var canViewReplies = IsBangumiPageUrl(replyUrl) && hasTimelineId;
-                var hasSupportedLikeType = string.IsNullOrWhiteSpace(likeTypeText) || likeTypeText == "40";
+                var hasSupportedLikeType = string.IsNullOrWhiteSpace(likeTypeText) || likeTypeText == "40" || likeTypeText == "50";
+                var likeType = likeTypeText == "50" ? 50 : 40;
                 var canLike = hasSupportedLikeType && long.TryParse(likeMainId, out timelineNumericId) && timelineNumericId > 0 &&
                     long.TryParse(likeRelatedId, out var relatedNumericId) && relatedNumericId > 0 &&
                     (!string.IsNullOrEmpty(likeDropdown) || !string.IsNullOrEmpty(likeGrid));
@@ -218,7 +233,25 @@ namespace Bangumi.Api.Services
                 // Only expose the reply action when the page provides its reply endpoint.
                 var canReply = canViewReplies;
                 foreach (var reaction in rowReactions)
+                {
                     reaction.CanInteract = canLike;
+                    reaction.LikeType = likeType;
+                }
+
+#if BANGUMI_DEBUG_OUTPUT
+                if (rowReactions.Count > 0)
+                {
+                    var relatedSource = !string.IsNullOrWhiteSpace(gridId) ? "grid" :
+                        !string.IsNullOrWhiteSpace(likeRelatedId) ? "dropdown" : "missing";
+                    var type = string.IsNullOrWhiteSpace(likeTypeText) ? "missing" :
+                        int.TryParse(likeTypeText, out var numericType) ? numericType.ToString() : "invalid";
+                    var mainValid = long.TryParse(likeMainId, out var parsedMainId) && parsedMainId > 0;
+                    var relatedValid = long.TryParse(likeRelatedId, out var parsedRelatedId) && parsedRelatedId > 0;
+                    var invalidReactionMain = rowReactions.Count(reaction => !long.TryParse(reaction.MainId, out var id) || id <= 0);
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Timeline.Reaction] ROW page={page} personal={isSelfTimeline} row={(hasTimelineId ? rowId : "invalid")} count={rowReactions.Count} match={reactionMatchSource} type={type} type_supported={hasSupportedLikeType} grid={!string.IsNullOrEmpty(likeGrid)} dropdown={!string.IsNullOrEmpty(likeDropdown)} grid_id_prefix={gridId.StartsWith("likes_grid_", StringComparison.OrdinalIgnoreCase)} main_source={mainSource} main_valid={mainValid} related_source={relatedSource} related_valid={relatedValid} reaction_main_invalid={invalidReactionMain} can_like={canLike}");
+                }
+#endif
 
                 entries.Add(new PublicTimelineEntry
                 {
@@ -226,6 +259,7 @@ namespace Bangumi.Api.Services
                     TimelineId = rowId,
                     LikeMainId = likeMainId,
                     LikeRelatedId = likeRelatedId,
+                    LikeType = likeType,
                     Date = date,
                     ShowDateHeader = !string.IsNullOrEmpty(date) && !string.Equals(previousDate, date, StringComparison.Ordinal),
                     UserName = userName,
@@ -314,7 +348,7 @@ namespace Bangumi.Api.Services
                     @"<a\b[^>]*class\s*=\s*['""][^'""]*\bcmt_reply\b[^'""]*['""][^>]*>[\s\S]*?</a\s*>", " ", RegexOptions.IgnoreCase);
                 contentMarkup = Regex.Replace(contentMarkup,
                     @"<a\b[^>]*class\s*=\s*['""][^'""]*\bl\b[^'""]*['""][^>]*>[\s\S]*?</a\s*>", " ", RegexOptions.IgnoreCase);
-                var content = StripMarkup(contentMarkup);
+                var content = StripTimelineContent(contentMarkup);
                 if (string.IsNullOrWhiteSpace(content)) continue;
                 result.Add(new PublicTimelineReply
                 {
@@ -699,6 +733,16 @@ namespace Bangumi.Api.Services
                 return string.IsNullOrWhiteSpace(src) ? GetAttribute(match.Value, "data-src") : src;
             }
             return string.Empty;
+        }
+
+        private static string StripTimelineContent(string html)
+        {
+            var withCodes = Regex.Replace(html ?? string.Empty, @"<img\b[^>]*>", match =>
+            {
+                var alt = GetAttribute(match.Value, "alt");
+                return Regex.IsMatch(alt, @"^\(bgm\d{1,3}\)$", RegexOptions.IgnoreCase) ? alt : string.Empty;
+            }, RegexOptions.IgnoreCase);
+            return StripMarkup(withCodes);
         }
 
         private static string StripMarkup(string html)

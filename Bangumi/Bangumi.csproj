@@ -151,6 +151,7 @@
       <DependentUpon>InAppNotification.xaml</DependentUpon>
     </Compile>
     <Compile Include="Controls\ItemsStretchWrapGrid.cs" />
+    <Compile Include="Controls\BangumiEmoji.cs" />
     <Compile Include="Controls\BangumiImageEx.cs" />
     <Compile Include="Controls\TitleBar\TitleBarEx.xaml.cs">
       <DependentUpon>TitleBarEx.xaml</DependentUpon>
@@ -222,6 +223,9 @@
     </Compile>
     <Compile Include="Views\MyMonoPage.xaml.cs">
       <DependentUpon>MyMonoPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\UserTimelinePage.xaml.cs">
+      <DependentUpon>UserTimelinePage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Views\EpisodePage.xaml.cs">
       <DependentUpon>EpisodePage.xaml</DependentUpon>
@@ -407,6 +411,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Views\MyMonoPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\UserTimelinePage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

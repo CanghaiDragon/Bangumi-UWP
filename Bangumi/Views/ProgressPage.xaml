@@ -473,7 +473,7 @@
         <Grid Grid.Row="1" Margin="12,4,12,8">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
             <Grid Grid.Row="0" Margin="4,4,4,8">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock x:Name="TimelineScopeTextBlock" Text="全站时间胶囊" FontSize="22" VerticalAlignment="Center"/>
                 <ComboBox x:Name="TimelineScopeComboBox" Grid.Column="1" Margin="8,0"
                           VerticalAlignment="Center" SelectedIndex="0"
@@ -482,7 +482,8 @@
                     <ComboBoxItem Content="好友" Tag="Friends"/>
                     <ComboBoxItem Content="自己" Tag="Self"/>
                 </ComboBox>
-                <Button x:Name="RefreshTimelineButton" Grid.Column="2" Content="刷新"
+                <Button Grid.Column="2" Content="新建" Click="NewTimelineSay_Click" Margin="0,0,8,0"/>
+                <Button x:Name="RefreshTimelineButton" Grid.Column="3" Content="刷新"
                         Click="RefreshTimelineButton_Click"/>
             </Grid>
             <Grid Grid.Row="1">
@@ -551,9 +552,9 @@
                                                        TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2"/>
                                         </Grid>
                                     </Button>
-                                    <TextBlock Text="{x:Bind Comment}" TextWrapping="Wrap" MaxLines="3"
+                                    <TextBlock appcontrols:BangumiEmoji.Text="{x:Bind Comment}" TextWrapping="Wrap" MaxLines="3"
                                                Visibility="{x:Bind common:Converters.CollapsedIfNullOrEmpty(Comment)}"/>
-                                    <TextBlock Text="{x:Bind ReplyContent}" TextWrapping="Wrap" MaxLines="3"
+                                    <TextBlock appcontrols:BangumiEmoji.Text="{x:Bind ReplyContent}" TextWrapping="Wrap" MaxLines="3"
                                                Visibility="{x:Bind common:Converters.CollapsedIfNullOrEmpty(ReplyContent)}"/>
                                     <Button Content="{x:Bind ReplyButtonText, Mode=OneWay}" FontSize="12"
                                             Padding="0" Background="Transparent" BorderThickness="0"

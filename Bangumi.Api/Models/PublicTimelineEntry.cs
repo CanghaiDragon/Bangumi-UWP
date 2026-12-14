@@ -10,6 +10,7 @@ namespace Bangumi.Api.Models
         public string TimelineId { get; set; }
         public string LikeMainId { get; set; }
         public string LikeRelatedId { get; set; }
+        public int LikeType { get; set; } = 40;
         public string Date { get; set; }
         public bool ShowDateHeader { get; set; }
         public string UserName { get; set; }
@@ -61,6 +62,7 @@ namespace Bangumi.Api.Models
 
     public class PublicTimelineReaction
     {
+        public int LikeType { get; set; } = 40;
         public string MainId { get; set; }
         public string RelatedId { get; set; }
         public string Value { get; set; }
