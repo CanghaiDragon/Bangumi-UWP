@@ -3,6 +3,39 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Bangumi">
 
+            <Style x:Key="ModernGridItemStyle" TargetType="GridViewItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="GridViewItem">
+                            <Grid x:Name="ItemRoot" Background="Transparent" CornerRadius="4">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="ItemRoot.Background" Value="{ThemeResource GridViewItemBackgroundPointerOver}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="ItemRoot.Background" Value="{ThemeResource GridViewItemBackgroundPressed}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
     <Brush x:Key="BangumiPinkBrush">#d26585</Brush>
     
     <SolidColorBrush x:Key="WishBackground">#ff7e8b</SolidColorBrush>
@@ -34,12 +67,6 @@
     <SolidColorBrush x:Key="EpWatchedBorder">#1175a8</SolidColorBrush>
     <SolidColorBrush x:Key="EpQueueBorder">#ff2293</SolidColorBrush>
     <SolidColorBrush x:Key="EpDropBorder">#666666</SolidColorBrush>
-
-    <Style TargetType="ToggleSwitch">
-        <Setter Property="OnContent" Value="开启"/>
-        <Setter Property="OffContent" Value="关闭"/>
-        <Setter Property="FontSize" Value="16"/>
-    </Style>
 
     <!-- CommandBar 二级菜单不使用圆角 -->
     <Style TargetType="CommandBar">

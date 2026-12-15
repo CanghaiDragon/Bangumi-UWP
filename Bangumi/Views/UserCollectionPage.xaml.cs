@@ -19,6 +19,10 @@ namespace Bangumi.Views
         public UserCollectionPage()
         {
             InitializeComponent();
+            if ((Application.Current as App)?.UseModernControls == true)
+            {
+                MyGridView.ItemContainerStyle = (Style)Application.Current.Resources["ModernGridItemStyle"];
+            }
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)

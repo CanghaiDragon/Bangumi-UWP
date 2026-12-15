@@ -17,6 +17,7 @@ namespace Bangumi.Views
     /// </summary>
     public sealed partial class EpisodePage : Page, IPageStatus
     {
+        private Windows.UI.Xaml.Controls.Primitives.FlyoutBase _modernShareFlyout;
         public EpisodeViewModel ViewModel { get; private set; } = new EpisodeViewModel();
 
         public bool IsLoading => ViewModel.IsLoading;
@@ -33,6 +34,26 @@ namespace Bangumi.Views
         public EpisodePage()
         {
             InitializeComponent();
+            if ((Application.Current as App)?.UseModernControls == true)
+            {
+                // The built-in Flyout property makes AppBarButton reserve space for a chevron.
+                _modernShareFlyout = ShareButton.Flyout;
+                ShareButton.Flyout = null;
+                ShareButton.Click += ModernShareButton_Click;
+                var buttonStyle = (Style)Resources["ModernCommandBarButtonStyle"];
+                foreach (var command in MyCommandBar.PrimaryCommands)
+                {
+                    if (command is AppBarButton button)
+                    {
+                        button.Style = buttonStyle;
+                    }
+                }
+            }
+        }
+
+        private void ModernShareButton_Click(object sender, RoutedEventArgs e)
+        {
+            _modernShareFlyout?.ShowAt(ShareButton);
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)

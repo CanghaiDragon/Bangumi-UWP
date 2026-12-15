@@ -10,7 +10,7 @@
         <StackPanel Width="460" Spacing="12">
             <TextBlock Text="使用当前网络路径登录，并同时授权 API。密码仅用于本次登录，不会保存。"
                        TextWrapping="Wrap" />
-            <ToggleSwitch x:Name="EchToggle"
+            <ToggleSwitch FontSize="16" x:Name="EchToggle"
                           Header="网络路径"
                           OnContent="ECH 直连"
                           OffContent="系统网络"

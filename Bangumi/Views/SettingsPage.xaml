@@ -1,4 +1,4 @@
-﻿<Page
+<Page
     x:Class="Bangumi.Views.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -20,7 +20,20 @@
                 <ScrollViewer>
                     <StackPanel Padding="12,10">
 
-                        <ToggleSwitch IsOn="{x:Bind ViewModel.ShowNsfwSubject, Mode=OneWay}"
+                        <ComboBox x:Name="ControlsStyleSelector"
+                                  Header="界面风格"
+                                  MinWidth="200"
+                                  HorizontalAlignment="Left"
+                                  SelectionChanged="ControlsStyleSelector_SelectionChanged">
+                            <ComboBoxItem Content="Legacy（经典）" />
+                            <ComboBoxItem Content="Modern（现代）" />
+                            <ComboBoxItem Content="Classic（早期 UWP）" />
+                        </ComboBox>
+                        <TextBlock Text="更改界面风格后，重新启动应用即可生效。"
+                                   Margin="0,4,0,10"
+                                   TextWrapping="Wrap" />
+
+                        <ToggleSwitch FontSize="16" IsOn="{x:Bind ViewModel.ShowNsfwSubject, Mode=OneWay}"
                                       IsEnabled="{x:Bind ViewModel.IsNsfwPreferenceControlEnabled, Mode=OneWay}"
                                       Toggled="ShowNsfwSubject_Toggled"
                                       OnContent="显示"
@@ -37,7 +50,7 @@
                                    TextWrapping="Wrap" />
 
                         <!-- 看过逻辑 -->
-                        <ToggleSwitch IsOn="{x:Bind ViewModel.EpsBatch, Mode=TwoWay}" >
+                        <ToggleSwitch OnContent="开启" OffContent="关闭" FontSize="16" IsOn="{x:Bind ViewModel.EpsBatch, Mode=TwoWay}" >
                             <ToggleSwitch.Header>
                                 <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
                                            Text="收藏状态修改为看过时，将所有章节状态修改为看过（仅修改正片且仅在详情页有效）"
@@ -47,7 +60,7 @@
                         </ToggleSwitch>
 
                         <!-- 看完逻辑 -->
-                        <ToggleSwitch IsOn="{x:Bind ViewModel.SubjectComplete, Mode=TwoWay}" >
+                        <ToggleSwitch OnContent="开启" OffContent="关闭" FontSize="16" IsOn="{x:Bind ViewModel.SubjectComplete, Mode=TwoWay}" >
                             <ToggleSwitch.Header>
                                 <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
                                            Text="看完所有剧集后弹窗提示评价"
@@ -57,7 +70,7 @@
                         </ToggleSwitch>
 
                         <!-- 按放送时间排序 -->
-                        <ToggleSwitch IsOn="{x:Bind ViewModel.OrderByAirTime, Mode=TwoWay}" >
+                        <ToggleSwitch OnContent="开启" OffContent="关闭" FontSize="16" IsOn="{x:Bind ViewModel.OrderByAirTime, Mode=TwoWay}" >
                             <ToggleSwitch.Header>
                                 <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
                                            Text="按放送时间排序"
@@ -67,7 +80,7 @@
                         </ToggleSwitch>
 
                         <!-- 启用后台任务进行身份续期 -->
-                        <ToggleSwitch IsOn="{x:Bind ViewModel.EnableBackgroundTask, Mode=TwoWay}" >
+                        <ToggleSwitch OnContent="开启" OffContent="关闭" FontSize="16" IsOn="{x:Bind ViewModel.EnableBackgroundTask, Mode=TwoWay}" >
                             <ToggleSwitch.Header>
                                 <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
                                            Text="启用后台任务进行身份续期"
@@ -97,7 +110,7 @@
                        Margin="0">
                 <ScrollViewer>
                     <StackPanel Padding="12,10">
-                        <ToggleSwitch IsOn="{x:Bind ViewModel.UseEchForBangumiNetwork, Mode=TwoWay}"
+                        <ToggleSwitch FontSize="16" IsOn="{x:Bind ViewModel.UseEchForBangumiNetwork, Mode=TwoWay}"
                                       IsEnabled="{x:Bind ViewModel.IsEchForBangumiNetworkSupported, Mode=OneWay}"
                                       OnContent="ECH 直连"
                                       OffContent="系统网络">
@@ -113,7 +126,7 @@
                                    TextWrapping="Wrap" />
 
                         <!-- 使用BangumiData -->
-                        <ToggleSwitch IsOn="{x:Bind ViewModel.UseBangumiData, Mode=TwoWay}" >
+                        <ToggleSwitch OnContent="开启" OffContent="关闭" FontSize="16" IsOn="{x:Bind ViewModel.UseBangumiData, Mode=TwoWay}" >
                             <ToggleSwitch.Header>
                                 <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
                                            Text="使用 bangumi-data "
@@ -162,7 +175,7 @@
                                     Margin="0,4,0,0"
                                     Click="{x:Bind ViewModel.OpenSitesContentDialog}"/>
                             <!-- 显示番剧放送网站 -->
-                            <ToggleSwitch IsOn="{x:Bind ViewModel.UseBangumiDataAirSites, Mode=TwoWay}" >
+                            <ToggleSwitch OnContent="开启" OffContent="关闭" FontSize="16" IsOn="{x:Bind ViewModel.UseBangumiDataAirSites, Mode=TwoWay}" >
                                 <ToggleSwitch.Header>
                                     <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
                                                Text="使用 bangumi-data 数据显示番剧放送网站"
@@ -171,7 +184,7 @@
                                 </ToggleSwitch.Header>
                             </ToggleSwitch>
                             <!-- 使用哔哩哔哩动画应用打开 -->
-                            <ToggleSwitch Visibility="{x:Bind ViewModel.UseBangumiDataAirSites, Mode=OneWay}"
+                            <ToggleSwitch FontSize="16" Visibility="{x:Bind ViewModel.UseBangumiDataAirSites, Mode=OneWay}"
                                           OnContent="使用哔哩哔哩动画应用打开" 
                                           OffContent="使用默认浏览器打开"
                                           IsOn="{x:Bind ViewModel.UseBiliApp, Mode=TwoWay}" >
@@ -183,7 +196,7 @@
                                 </ToggleSwitch.Header>
                             </ToggleSwitch>
                             <!-- 推测放送时间 -->
-                            <ToggleSwitch IsOn="{x:Bind ViewModel.UseBangumiDataAirTime, Mode=TwoWay}" >
+                            <ToggleSwitch OnContent="开启" OffContent="关闭" FontSize="16" IsOn="{x:Bind ViewModel.UseBangumiDataAirTime, Mode=TwoWay}" >
                                 <ToggleSwitch.Header>
                                     <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
                                                Text="进度页使用 bangumi-data 推测放送时间"
@@ -192,7 +205,7 @@
                                 </ToggleSwitch.Header>
                             </ToggleSwitch>
                             <!-- 根据推测的放送时间发送番剧更新通知 -->
-                            <ToggleSwitch Visibility="{x:Bind ViewModel.UseBangumiDataAirTime, Mode=OneWay}"
+                            <ToggleSwitch OnContent="开启" OffContent="关闭" FontSize="16" Visibility="{x:Bind ViewModel.UseBangumiDataAirTime, Mode=OneWay}"
                                           IsOn="{x:Bind ViewModel.EnableBangumiAirToast, Mode=TwoWay}" >
                                 <ToggleSwitch.Header>
                                     <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
@@ -202,7 +215,7 @@
                                 </ToggleSwitch.Header>
                             </ToggleSwitch>
                             <!-- 使用通知中心交互模式 -->
-                            <ToggleSwitch Visibility="{x:Bind ViewModel.EnableBangumiAirToast, Mode=OneWay}"
+                            <ToggleSwitch OnContent="开启" OffContent="关闭" FontSize="16" Visibility="{x:Bind ViewModel.EnableBangumiAirToast, Mode=OneWay}"
                                           IsOn="{x:Bind ViewModel.UseActionCenterMode, Mode=TwoWay}" >
                                 <ToggleSwitch.Header>
                                     <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
@@ -217,55 +230,46 @@
                 </ScrollViewer>
             </PivotItem>
 
-            <PivotItem Header="关于"
-                       Margin="0">
+            <PivotItem Header="关于" Margin="0">
                 <ScrollViewer>
-                    <StackPanel Padding="12,10">
-                        <TextBlock Text="Bangumi UWP (非官方)" 
-                                   Style="{StaticResource TitleTextBlockStyle}" />
+                    <StackPanel Padding="12,10" Spacing="10">
+                        <TextBlock Text="Bangumi UWP（非官方）" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" />
+                        <TextBlock Text="适用于 Windows 的第三方 Bangumi 客户端。基于原版 Bangumi UWP 持续开发，新增内置 ECH 直连、用户与收藏管理、时间胶囊等功能，并改进界面与使用体验。" TextWrapping="Wrap" />
                         <TextBlock TextWrapping="Wrap">
-                            <LineBreak/>
-                            © 2008-2024 Bangumi (a.k.a.Chobits), some rights reserved
-                            <LineBreak/>
-                            © 2019-2024 猫苇
-                            <LineBreak/>
-                            <LineBreak/>
-                            <Run Text="{x:Bind ViewModel.Version}"/>
-                            <LineBreak/>
-                            <Run Text="{x:Bind ViewModel.PackageName}"/>
-                            <LineBreak/>
-                            <Run Text="{x:Bind ViewModel.InstalledDate}"/>
-                            <LineBreak/>
+                            <Run Text="版本：" FontWeight="SemiBold"/><Run Text="v1.0.0"/><LineBreak/>
+                            <Run Text="开发及维护：" FontWeight="SemiBold"/><Run Text="CanghaiDragon"/><LineBreak/>
+                            <Run Text="项目地址：" FontWeight="SemiBold"/><Hyperlink NavigateUri="https://github.com/CanghaiDragon/Bangumi-UWP">https://github.com/CanghaiDragon/Bangumi-UWP</Hyperlink>
+                        </TextBlock>
+
+                        <TextBlock Text="项目来源与致谢" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
+                        <TextBlock Text="本项目基于猫苇开发的 Bangumi UWP 修改与扩展。感谢原作者及所有贡献者。" TextWrapping="Wrap" />
+                        <TextBlock TextWrapping="Wrap">
+                            <Run Text="Bangumi UWP（原项目）" FontWeight="SemiBold"/><LineBreak/>
+                            <Hyperlink NavigateUri="https://github.com/lhyzf/Bangumi">https://github.com/lhyzf/Bangumi</Hyperlink>
                         </TextBlock>
                         <TextBlock TextWrapping="Wrap">
-                            <Run Text="项目开源地址："/>
-                            <Hyperlink NavigateUri="https://github.com/lhyzf/Bangumi">
-                                https://github.com/lhyzf/Bangumi
-                            </Hyperlink>
+                            <Run Text="Bangumi（czy0729）" FontWeight="SemiBold"/><LineBreak/>
+                            <Hyperlink NavigateUri="https://github.com/czy0729/Bangumi">https://github.com/czy0729/Bangumi</Hyperlink><LineBreak/>
+                            <Run Text="参考部分功能设计、接口实现及网络连接方案。"/>
                         </TextBlock>
                         <TextBlock TextWrapping="Wrap">
-                            <Run Text="应用图标及应用内素材由"/>
-                            <Hyperlink NavigateUri="https://bgm.tv/user/419012">
-                                ekibun
-                            </Hyperlink>
-                            <Run Text="授权使用"/>
-                            <LineBreak/>
+                            <Run Text="WinUI 2.8 Template" FontWeight="SemiBold"/><LineBreak/>
+                            <Hyperlink NavigateUri="https://github.com/CanghaiDragon/WinUI-2.8-Template">https://github.com/CanghaiDragon/WinUI-2.8-Template</Hyperlink><LineBreak/>
+                            <Run Text="参考应用界面风格与 UI 适配方案。"/>
                         </TextBlock>
-                        <TextBlock Text="引用及参考" 
-                                   Margin="0,0,0,5"
-                                   Style="{StaticResource SubtitleTextBlockStyle}" />
-                        <ItemsControl ItemsSource="{x:Bind ViewModel.Urls}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="viewmodels:Url">
-                                    <TextBlock TextWrapping="Wrap"
-                                               Margin="0,0,0,5">
-                                        <Hyperlink NavigateUri="{x:Bind Uri}">
-                                            <Run Text="{x:Bind Desc}"/>
-                                        </Hyperlink>
-                                    </TextBlock>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+
+                        <TextBlock Text="版权声明" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
+                        <TextBlock TextWrapping="Wrap">
+                            <Run Text="© 2008–2024 Bangumi (a.k.a. Chobits), some rights reserved"/><LineBreak/>
+                            <Run Text="© 2019–2024 猫苇"/><LineBreak/>
+                            <Run Text="© 2026 CanghaiDragon（新增开发与修改）"/>
+                        </TextBlock>
+                        <TextBlock Text="应用图标及原有应用内素材由 ekibun 授权使用（沿用原项目声明）。" TextWrapping="Wrap" />
+                        <TextBlock Text="本项目为非官方客户端，与 Bangumi 官方无隶属关系。" TextWrapping="Wrap" />
+
+                        <TextBlock Text="第三方组件与参考项目" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                        <TextBlock Text="Bangumi API · WinUI 2 · Windows Community Toolkit · OpenSSL · Flurl · WeiPo · pixivfs-uwp · Polly · bangumi-data" TextWrapping="Wrap" />
+                        <TextBlock Text="本项目遵循 MIT License。原项目版权声明及许可文本予以保留；第三方组件及素材遵循各自许可与授权要求。" TextWrapping="Wrap" />
                     </StackPanel>
                 </ScrollViewer>
             </PivotItem>

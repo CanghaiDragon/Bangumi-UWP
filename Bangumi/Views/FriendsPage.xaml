@@ -38,7 +38,7 @@
             <ProgressRing Width="24" Height="24" IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}"
                           Visibility="{x:Bind common:Converters.VisibleIf(ViewModel.IsLoading), Mode=OneWay}"/>
         </StackPanel>
-        <GridView Grid.Row="1" ItemsSource="{x:Bind ViewModel.Friends, Mode=OneWay}"
+        <GridView x:Name="FriendsGrid" Grid.Row="1" ItemsSource="{x:Bind ViewModel.Friends, Mode=OneWay}"
                   ItemTemplate="{StaticResource FriendTemplate}" IsItemClickEnabled="True"
                   ItemClick="FriendsGridView_ItemClick" SelectionMode="None">
             <GridView.ItemsPanel>

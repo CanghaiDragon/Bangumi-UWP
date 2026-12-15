@@ -16,6 +16,18 @@
 
     <Page.Resources>
         <ResourceDictionary>
+            <DataTemplate x:Key="WebsiteSearchTemplate" x:DataType="data:WebsiteSearchItem">
+                <Grid Width="240" Height="94" Padding="8" ColumnSpacing="10">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <appcontrols:BangumiImageEx Width="72" Height="72" Source="{x:Bind ImageUrl}"
+                                               ForceSelectedTransport="True" IsCacheEnabled="True"
+                                               PlaceholderSource="ms-appx:///Assets/resource/akkarin.jpg" Stretch="UniformToFill"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind Name}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{x:Bind Description}" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"/>
+                    </StackPanel>
+                </Grid>
+            </DataTemplate>
             <MenuFlyout x:Name="CollectionMenuFlyout">
                 <MenuFlyoutItem Name="WishMenuFlyoutItem"
                                 Click="UpdateCollectionStatusMenuFlyoutItem_Click" 
@@ -490,6 +502,17 @@
                         </TransitionCollection>
                     </GridView.ItemContainerTransitions>
                 </controls:AdaptiveGridView>
+            </PivotItem>
+            <PivotItem Header="人物" Margin="0">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <GridView x:Name="MonoSearchGrid" IsItemClickEnabled="True" SelectionMode="None"
+                              ItemTemplate="{StaticResource WebsiteSearchTemplate}" ItemClick="WebsiteSearch_ItemClick"/>
+                    <StackPanel Grid.Row="1" HorizontalAlignment="Center" Margin="0,6" Spacing="6">
+                        <TextBlock x:Name="MonoSearchStatus" TextWrapping="Wrap" HorizontalAlignment="Center"/>
+                        <Button x:Name="MonoSearchMore" Content="加载更多" Tag="6" Visibility="Collapsed" Click="WebsiteSearchMore_Click" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Grid>
             </PivotItem>
         </Pivot>
 

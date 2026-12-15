@@ -116,9 +116,17 @@
                         Grid.Column="1"
                         BorderBrush="{ThemeResource SystemControlForegroundBaseLowBrush}"
                         BorderThickness="1,0,0,0">
-                    <Frame x:Name="RightContentFrame"
-                           Visibility="Collapsed"
-                           Navigated="RightContentFrame_Navigated"/>
+                    <Grid>
+                        <Image x:Name="RightContentWelcomeImage"
+                               Source="{x:Bind common:Constants.WelcomeImgUri}"
+                               MaxHeight="490"
+                               Margin="24"
+                               Stretch="Uniform"
+                               IsHitTestVisible="False"/>
+                        <Frame x:Name="RightContentFrame"
+                               Visibility="Collapsed"
+                               Navigated="RightContentFrame_Navigated"/>
+                    </Grid>
                 </Border>
             </Grid>
         </NavigationView>

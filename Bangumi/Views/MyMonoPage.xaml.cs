@@ -30,7 +30,14 @@ namespace Bangumi.Views
         private ListState Current => CategorySelector.SelectedIndex == 1 ? _persons : _characters;
         public bool IsLoading => _characters.Loading || _persons.Loading;
 
-        public MyMonoPage() => InitializeComponent();
+        public MyMonoPage()
+        {
+            InitializeComponent();
+            if ((Application.Current as App)?.UseModernControls == true)
+            {
+                MonoGrid.ItemContainerStyle = (Style)Application.Current.Resources["ModernGridItemStyle"];
+            }
+        }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)
         {

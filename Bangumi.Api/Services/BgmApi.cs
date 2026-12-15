@@ -689,19 +689,21 @@ namespace Bangumi.Api.Services
             return formHash;
         }
 
-        private async Task<string> GetPublicHtmlAsync(Uri uri, string logPrefix)
+        private async Task<string> GetPublicHtmlAsync(Uri uri, string logPrefix, bool searchRequest = false)
         {
             try
             {
                 string html;
                 if (_publicPageTransportOverride != null)
                 {
-                    // Public HTML requests intentionally carry no OAuth token or Cookie.
+                    // Search needs a synthetic rate-limit cookie; no account credentials are sent.
                     var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                     {
                         ["User-Agent"] = "Bangumi UWP",
                         ["Accept"] = "text/html"
                     };
+                    if (searchRequest)
+                        headers["Cookie"] = "chii_searchDateLine=" + (DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 100);
                     var response = await _publicPageTransportOverride(uri, "GET", headers, null);
                     if (response == null || response.StatusCode < 200 || response.StatusCode > 299)
                     {
@@ -1875,6 +1877,16 @@ namespace Bangumi.Api.Services
                 item.Images?.ConvertImageHttpToHttps();
             }
             return result;
+        }
+
+        public async Task<WebsiteSearchPage> SearchWebsite(string keyword, int page)
+        {
+            if (string.IsNullOrWhiteSpace(keyword)) throw new ArgumentException("搜索关键词不能为空。", nameof(keyword));
+            if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
+            string query = Uri.EscapeDataString(keyword.Trim().Replace(" ", "+"));
+            var uri = new Uri($"https://bgm.tv/mono_search/{query}?cat=all&page={page}&legacy=0");
+            var html = await GetPublicHtmlAsync(uri, "Search.Mono", true);
+            return WebsiteSearchHtmlParser.Parse(html, page);
         }
     }
 }

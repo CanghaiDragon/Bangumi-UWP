@@ -22,6 +22,10 @@ namespace Bangumi.Views
         public FriendsPage()
         {
             InitializeComponent();
+            if ((Application.Current as App)?.UseModernControls == true)
+            {
+                FriendsGrid.ItemContainerStyle = (Style)Application.Current.Resources["ModernGridItemStyle"];
+            }
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)

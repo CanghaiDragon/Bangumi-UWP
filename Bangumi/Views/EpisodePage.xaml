@@ -18,7 +18,10 @@
 
     <Page.Resources>
         <ResourceDictionary>
-
+            <!-- An explicit style avoids the CommandBar's implicit Reveal button style. -->
+            <Style x:Key="ModernCommandBarButtonStyle" TargetType="AppBarButton">
+                <Setter Property="CornerRadius" Value="4" />
+            </Style>
         </ResourceDictionary>
     </Page.Resources>
 
@@ -95,7 +98,7 @@
                           Glyph="&#xE946;" />
             </AppBarButton>
             <AppBarSeparator x:Name="MyAppBarSeparator" />
-            <AppBarButton Label="分享"
+            <AppBarButton x:Name="ShareButton" Label="分享"
                           ToolTipService.ToolTip="分享"
                           Icon="Share">
                 <AppBarButton.Flyout>

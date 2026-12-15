@@ -36,6 +36,24 @@ namespace Bangumi.Helper
             get => Get();
         }
 
+        public static bool UseModernControls
+        {
+            set => Set(value);
+            get => Get();
+        }
+
+        // Values match the settings selector: Legacy, Modern, Classic.
+        public static int ControlsStyle
+        {
+            get
+            {
+                if (LocalSettings.Values[nameof(ControlsStyle)] is int value && value >= 0 && value <= 2)
+                    return value;
+                return UseModernControls ? 1 : 0;
+            }
+            set => LocalSettings.Values[nameof(ControlsStyle)] = value >= 0 && value <= 2 ? value : 0;
+        }
+
         public static bool UseEchForBangumiNetwork
         {
             set

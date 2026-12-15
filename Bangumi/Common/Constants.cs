@@ -8,8 +8,8 @@
         public const string NoAvatarImgUri = "ms-appx:///Assets/resource/akkarin.jpg";
         public const string WelcomeImgUri = "ms-appx:///Assets/resource/welcome.png";
         // 将自己申请的应用相关信息填入，Bangumi 开发者平台： https://bgm.tv/dev/app
-        public const string ClientId = "bgm8905c514a1b94ec1";
-        public const string ClientSecret = "b678c34dd896203627da308b6b453775";
+        public const string ClientId = "bgm79896b1fb2ed82abf";
+        public const string ClientSecret = "03d37058bac10ed3b957a7ae73296bc5";
         public const string RedirectUrl = "bangumiuwp://authorize";
 
         public const string RefreshTokenTask = "RefreshTokenTask";

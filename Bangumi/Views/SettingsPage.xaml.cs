@@ -13,10 +13,21 @@ namespace Bangumi.Views
     public sealed partial class SettingsPage : Page
     {
         public SettingViewModel ViewModel { get; } = new SettingViewModel();
+        private bool _controlsStyleInitialized;
 
         public SettingsPage()
         {
             InitializeComponent();
+            ControlsStyleSelector.SelectedIndex = Bangumi.Helper.SettingHelper.ControlsStyle;
+            _controlsStyleInitialized = true;
+        }
+
+        private void ControlsStyleSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_controlsStyleInitialized && ControlsStyleSelector.SelectedIndex >= 0)
+            {
+                Bangumi.Helper.SettingHelper.ControlsStyle = ControlsStyleSelector.SelectedIndex;
+            }
         }
 
         private async void ShowNsfwSubject_Toggled(object sender, RoutedEventArgs e)
@@ -30,7 +41,8 @@ namespace Bangumi.Views
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            MainPage.RootPage?.SelectPlaceholderItem("设置");
+            if (MainPage.RootPage?.IsRightContentFrame(Frame) != true)
+                MainPage.RootPage?.SelectPlaceholderItem("设置");
         }
 
     }

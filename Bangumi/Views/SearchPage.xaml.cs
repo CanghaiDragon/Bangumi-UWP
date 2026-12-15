@@ -3,6 +3,8 @@ using Bangumi.Api.Models;
 using Bangumi.Controls;
 using Bangumi.Helper;
 using Bangumi.ViewModels;
+using System;
+using System.Collections.ObjectModel;
 using System.Timers;
 using Windows.Devices.Input;
 using Windows.System;
@@ -25,10 +27,22 @@ namespace Bangumi.Views
     {
         public SearchViewModel ViewModel { get; } = new SearchViewModel(DispatcherQueue.GetForCurrentThread());
         private readonly Timer delayTimer;
+        private readonly ObservableCollection<WebsiteSearchItem>[] _websiteResults =
+            { new ObservableCollection<WebsiteSearchItem>() };
+        private readonly int[] _websitePages = new int[1];
+        private readonly int[] _websiteVersions = new int[1];
+        private readonly bool[] _websiteLoading = new bool[1];
+        private readonly string[] _websiteKeywords = new string[1];
 
         public SearchPage()
         {
             InitializeComponent();
+            MonoSearchGrid.ItemsSource = _websiteResults[0];
+            if ((Application.Current as App)?.UseModernControls == true)
+            {
+                var style = (Style)Application.Current.Resources["ModernGridItemStyle"];
+                MonoSearchGrid.ItemContainerStyle = style;
+            }
             delayTimer = new Timer(1000);
             delayTimer.Elapsed += async (sender, e) => await ViewModel.GetSearchSuggestions();
             delayTimer.AutoReset = false;
@@ -37,7 +51,8 @@ namespace Bangumi.Views
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            MainPage.RootPage?.SelectPlaceholderItem("搜索");
+            if (MainPage.RootPage?.IsRightContentFrame(Frame) != true)
+                MainPage.RootPage?.SelectPlaceholderItem("搜索");
         }
 
         private void GridView_ItemClick(object sender, ItemClickEventArgs e)
@@ -75,7 +90,7 @@ namespace Bangumi.Views
             {
                 // Use args.QueryText to determine what to do.
                 int.TryParse(args.QueryText, out var result);
-                if (result > 0)
+                if (result > 0 && ViewModel.SelectedIndex < 6)
                 {
                     MainPage.RootPage?.NavigateToEpisodePage(result, Frame);
                 }
@@ -92,6 +107,11 @@ namespace Bangumi.Views
 
         private void TypePivot_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (ViewModel.SelectedIndex >= 6)
+            {
+                delayTimer?.Stop();
+                ViewModel.Suggestions.Clear();
+            }
             if (!ViewModel.CheckIfSearched())
             {
                 ViewModel.Suggestions.Clear();
@@ -111,6 +131,13 @@ namespace Bangumi.Views
             }
             if (string.IsNullOrEmpty(ViewModel.SearchText))
             {
+                return;
+            }
+            if (ViewModel.SelectedIndex >= 6)
+            {
+                int index = ViewModel.SelectedIndex;
+                ViewModel.PreSearch[index] = ViewModel.SearchText;
+                _ = LoadWebsiteSearchAsync(index, true);
                 return;
             }
             string type;
@@ -152,6 +179,73 @@ namespace Bangumi.Views
             }
             ViewModel.SearchResultCollection.OnLoadMoreStarted += ViewModel.OnLoadMoreStarted;
             ViewModel.SearchResultCollection.OnLoadMoreCompleted += ViewModel.OnLoadMoreCompleted;
+        }
+
+        private async System.Threading.Tasks.Task LoadWebsiteSearchAsync(int index, bool refresh)
+        {
+            int slot = index - 6;
+            if (slot != 0) return;
+            string keyword = refresh ? ViewModel.SearchText?.Trim() : _websiteKeywords[slot];
+            if (string.IsNullOrEmpty(keyword)) return;
+            var status = MonoSearchStatus;
+            var more = MonoSearchMore;
+            if (refresh)
+            {
+                _websiteVersions[slot]++;
+                _websiteKeywords[slot] = keyword;
+                _websitePages[slot] = 0;
+                _websiteLoading[slot] = false;
+                _websiteResults[slot].Clear();
+                more.Content = "加载更多";
+                more.Visibility = Visibility.Collapsed;
+            }
+            if (_websiteLoading[slot]) return;
+            int version = _websiteVersions[slot];
+            int page = _websitePages[slot] + 1;
+            _websiteLoading[slot] = true;
+            more.IsEnabled = false;
+            status.Text = "正在加载...";
+            try
+            {
+                var result = await BangumiApi.BgmApi.SearchWebsite(keyword, page);
+                if (version != _websiteVersions[slot]) return;
+                foreach (var item in result.Items) _websiteResults[slot].Add(item);
+                _websitePages[slot] = page;
+                status.Text = _websiteResults[slot].Count == 0 ? "无搜索结果，请换个关键词再试" : result.HasMore ? "" : "没有更多了";
+                more.Visibility = result.HasMore ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch (Exception exception)
+            {
+                if (version != _websiteVersions[slot]) return;
+                status.Text = "搜索失败：" + exception.Message;
+                more.Content = "重试";
+                more.Visibility = Visibility.Visible;
+            }
+            finally
+            {
+                if (version == _websiteVersions[slot])
+                {
+                    _websiteLoading[slot] = false;
+                    more.IsEnabled = true;
+                }
+            }
+        }
+
+        private async void WebsiteSearchMore_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && int.TryParse(button.Tag?.ToString(), out int index))
+            {
+                button.Content = "加载更多";
+                await LoadWebsiteSearchAsync(index, false);
+            }
+        }
+
+        private void WebsiteSearch_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            if (!(e.ClickedItem is WebsiteSearchItem item)) return;
+            if (int.TryParse(item.Id, out int id))
+                MainPage.RootPage?.NavigateToSidePage(typeof(MonoDetailPage), new MonoDetailPageArgs { Id = id, IsCharacter = item.IsCharacter },
+                    preserveBackStack: MainPage.RootPage?.IsRightContentFrame(Frame) == true);
         }
 
         private void Page_Loaded(object sender, RoutedEventArgs e)

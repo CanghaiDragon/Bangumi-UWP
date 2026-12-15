@@ -56,5 +56,6 @@ namespace Bangumi.Api.Services
         Task<bool> UpdateProgressBatch(int ep, string ep_id);
         Task<bool> UpdateBookProgress(string subjectId, string watched_eps, string watched_vols);
         Task<SearchResult> Search(string keyWord, string type, int start, int max_results);
+        Task<WebsiteSearchPage> SearchWebsite(string keyword, int page);
     }
 }

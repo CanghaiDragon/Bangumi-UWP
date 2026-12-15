@@ -52,21 +52,21 @@ namespace Bangumi.ViewModels
 
         public ObservableCollection<string> SearchStatus { get; private set; } = new ObservableCollection<string>
         {
-            "","","","","",""
+            "","","","","","",""
         };
 
         public ObservableCollection<string> ResultNumber { get; private set; } = new ObservableCollection<string>
         {
-            "","","","","",""
+            "","","","","","",""
         };
 
         public ObservableCollection<bool> NoResult { get; private set; } = new ObservableCollection<bool>
         {
-            false,false,false,false,false,false
+            false,false,false,false,false,false,false
         };
 
 
-        public string[] PreSearch = new string[6];
+        public string[] PreSearch = new string[7];
 
         /// <summary>
         /// 获取搜索建议。
@@ -77,7 +77,7 @@ namespace Bangumi.ViewModels
             {
                 return;
             }
-            if (!string.IsNullOrEmpty(SearchText))
+            if (SelectedIndex < 6 && !string.IsNullOrEmpty(SearchText))
             {
                 try
                 {

@@ -24,6 +24,9 @@ namespace Bangumi
     /// </summary>
     sealed partial class App : Application
     {
+        private bool _resourcesInitialized;
+        private bool _classicLoadFailed;
+        internal bool UseModernControls { get; private set; }
         /// <summary>
         /// 初始化单一实例应用程序对象。这是执行的创作代码的第一行，
         /// 已执行，逻辑上等同于 main() 或 WinMain()。
@@ -68,6 +71,55 @@ namespace Bangumi
 
         private async void OnLaunchedOrActivated(IActivatedEventArgs e)
         {
+            if (!_resourcesInitialized)
+            {
+                int style = SettingHelper.ControlsStyle;
+                UseModernControls = style == 1;
+                var controlsResources = new Microsoft.UI.Xaml.Controls.XamlControlsResources
+                {
+                    ControlsResourcesVersion = UseModernControls
+                        ? Microsoft.UI.Xaml.Controls.ControlsResourcesVersion.Version2
+                        : Microsoft.UI.Xaml.Controls.ControlsResourcesVersion.Version1
+                };
+                Resources.MergedDictionaries.Add(controlsResources);
+                Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("ms-appx:///Themes/Generic.xaml")
+                });
+                if (style == 2)
+                {
+                    ResourceDictionary classicResources = null;
+                    try
+                    {
+                        string path = System.IO.Path.Combine(Package.Current.InstalledLocation.Path, "Themes", "Classic", "Classic.txt");
+                        string markup = System.IO.File.ReadAllText(path);
+                        classicResources = (ResourceDictionary)Windows.UI.Xaml.Markup.XamlReader.Load(markup);
+                        Resources.MergedDictionaries.Add(classicResources);
+                        Resources["ControlCornerRadius"] = new CornerRadius(0);
+                        Resources["OverlayCornerRadius"] = new CornerRadius(0);
+                    }
+                    catch (Exception exception)
+                    {
+                        if (classicResources != null)
+                            Resources.MergedDictionaries.Remove(classicResources);
+                        Resources.Remove("ControlCornerRadius");
+                        Resources.Remove("OverlayCornerRadius");
+                        System.Diagnostics.Debug.WriteLine("[UI.Classic] LOAD_FAILED type=" + exception.GetType().Name);
+                        SettingHelper.ControlsStyle = 0;
+                        style = 0;
+                        _classicLoadFailed = true;
+                    }
+                }
+                if (style == 0)
+                {
+                    Resources.MergedDictionaries.Add(new ResourceDictionary
+                    {
+                        Source = new Uri("ms-appx:///Themes/LegacyControls.xaml")
+                    });
+                }
+                _resourcesInitialized = true;
+            }
+
             Frame rootFrame = Window.Current.Content as Frame;
 
             // 不要在窗口已包含内容时重复应用程序初始化，
@@ -180,6 +232,11 @@ namespace Bangumi
 
             // 确保当前窗口处于活动状态
             Window.Current.Activate();
+            if (_classicLoadFailed)
+            {
+                _classicLoadFailed = false;
+                await new Windows.UI.Popups.MessageDialog("Classic 界面资源加载失败，已恢复为 Legacy 风格。", "界面风格").ShowAsync();
+            }
         }
 
         protected override void OnBackgroundActivated(BackgroundActivatedEventArgs args)

@@ -30,6 +30,10 @@ namespace Bangumi.Views
         public CalendarPage()
         {
             InitializeComponent();
+            if ((Application.Current as App)?.UseModernControls == true)
+            {
+                MyGridView.ItemContainerStyle = (Style)Application.Current.Resources["ModernGridItemStyle"];
+            }
         }
 
         private async void Page_Loaded(object sender, RoutedEventArgs e)

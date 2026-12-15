@@ -138,8 +138,8 @@ namespace Bangumi
                 if (activePage != null)
                     await activePage.Refresh();
             };
-            SearchButton.Click += (sender, e) => NavigateToPage(typeof(SearchPage), null, new SlideNavigationTransitionInfo { Effect = SlideNavigationTransitionEffect.FromRight });
-            SettingButton.Click += (sender, e) => NavigateToPage(typeof(SettingsPage), null, new SlideNavigationTransitionInfo { Effect = SlideNavigationTransitionEffect.FromRight });
+            SearchButton.Click += (sender, e) => NavigateToSidePage(typeof(SearchPage));
+            SettingButton.Click += (sender, e) => NavigateToSidePage(typeof(SettingsPage));
 
             var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
             NetworkHelper.NetworkChanged += (sender, e) => dispatcherQueue.EnqueueAsync(() => OnPropertyChanged(nameof(IsOffline)));
@@ -300,11 +300,13 @@ namespace Bangumi
         {
             RightContentFrame.BackStack.Clear();
             RightContentFrame.Visibility = Visibility.Collapsed;
+            RightContentWelcomeImage.Visibility = Visibility.Visible;
             UpdateBackButtonStatus();
         }
 
         private void RightContentFrame_Navigated(object sender, Windows.UI.Xaml.Navigation.NavigationEventArgs e)
         {
+            RightContentWelcomeImage.Visibility = Visibility.Collapsed;
             UpdateBackButtonStatus();
             PageStatusChanged();
         }
