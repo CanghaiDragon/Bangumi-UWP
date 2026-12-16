@@ -27,6 +27,7 @@ namespace Bangumi
         private bool _resourcesInitialized;
         private bool _classicLoadFailed;
         internal bool UseModernControls { get; private set; }
+        internal bool UseClassicControls { get; private set; }
         /// <summary>
         /// 初始化单一实例应用程序对象。这是执行的创作代码的第一行，
         /// 已执行，逻辑上等同于 main() 或 WinMain()。
@@ -73,6 +74,7 @@ namespace Bangumi
         {
             if (!_resourcesInitialized)
             {
+                ApplyAcrylicBackground();
                 int style = SettingHelper.ControlsStyle;
                 UseModernControls = style == 1;
                 var controlsResources = new Microsoft.UI.Xaml.Controls.XamlControlsResources
@@ -97,6 +99,7 @@ namespace Bangumi
                         Resources.MergedDictionaries.Add(classicResources);
                         Resources["ControlCornerRadius"] = new CornerRadius(0);
                         Resources["OverlayCornerRadius"] = new CornerRadius(0);
+                        UseClassicControls = true;
                     }
                     catch (Exception exception)
                     {
@@ -239,6 +242,12 @@ namespace Bangumi
             }
         }
 
+        internal void ApplyAcrylicBackground()
+        {
+            if (Resources["BangumiPageBackgroundBrush"] is Windows.UI.Xaml.Media.AcrylicBrush brush)
+                brush.AlwaysUseFallback = !SettingHelper.UseAcrylicBackground;
+        }
+
         protected override void OnBackgroundActivated(BackgroundActivatedEventArgs args)
         {
             switch (args.TaskInstance.Task.Name)
@@ -249,6 +258,9 @@ namespace Bangumi
                     break;
                 case Constants.RefreshTokenTask:
                     BackgroundActivity.Start(args.TaskInstance);
+                    break;
+                case Constants.LiveTileBackgroundTask:
+                    LiveTileHelper.RunBackground(args.TaskInstance);
                     break;
                 default:
                     break;

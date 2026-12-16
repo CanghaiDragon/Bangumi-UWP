@@ -49,8 +49,8 @@ namespace Bangumi.Api.Services
         Task<Progress> Progress(string subject_id);
         Task<List<Calendar>> Calendar();
         Task<CollectionStatusE> UpdateStatus(string subjectId, 
-            CollectionStatusType collectionStatusEnum, string comment = "", 
-            string rating = "", string privacy = "0", string tags = null);
+            CollectionStatusType collectionStatusEnum, string comment = null,
+            string rating = null, string privacy = null, string tags = null);
         Task<bool> DeleteStatus(string subjectId);
         Task<bool> UpdateProgress(string ep, EpStatusType status);
         Task<bool> UpdateProgressBatch(int ep, string ep_id);

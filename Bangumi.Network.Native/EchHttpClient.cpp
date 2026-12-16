@@ -14,6 +14,7 @@
 #include <future>
 #include <iterator>
 #include <queue>
+#include <shared_mutex>
 #include <utility>
 
 using namespace std::chrono;
@@ -95,6 +96,7 @@ namespace
     };
     struct RefreshJob { std::string host, config; std::shared_ptr<std::promise<RefreshResult>> promise; uint64_t refresh_id = 0; bool background = false; };
     std::mutex cache_mutex;
+    std::shared_mutex request_lifecycle_mutex;
     std::string cached_ech_config;
     steady_clock::time_point ech_config_created{};
     steady_clock::time_point ech_refresh_retry_after{};
@@ -2032,6 +2034,8 @@ namespace
         auto cancellation = co_await winrt::get_cancellation_token();
         cancellation.callback([canceled]() { canceled->store(true); });
         co_await resume_background();
+        std::shared_lock<std::shared_mutex> request_lock(request_lifecycle_mutex);
+        if (canceled->load()) throw hresult_canceled();
         auto cancel_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         auto worker_cancel = canceled;
         auto active_socket = std::make_shared<std::atomic<SOCKET>>(INVALID_SOCKET);
@@ -2063,6 +2067,56 @@ namespace
 
 namespace winrt::Bangumi::Network::Native::implementation
 {
+    IAsyncAction EchHttpClient::ClearCacheAsync()
+    {
+        co_await resume_background();
+        std::unique_lock<std::shared_mutex> request_lock(request_lifecycle_mutex);
+
+        std::vector<std::shared_future<RefreshResult>> pending;
+        {
+            std::lock_guard<std::mutex> lock(refresh_mutex);
+            for (auto const& item : active_refreshes) pending.push_back(item.second);
+        }
+        auto deadline = steady_clock::now() + seconds(60);
+        for (auto const& task : pending)
+        {
+            if (task.valid() && task.wait_until(deadline) != std::future_status::ready)
+                throw hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT), L"等待 ECH 后台刷新结束超时，请稍后重试。");
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(cache_mutex);
+            cached_ech_config.clear();
+            ech_config_created = {};
+            ech_refresh_retry_after = {};
+            ech_disk_loaded = true;
+            ++ech_config_generation;
+            ip_cache.clear();
+            ip_disk_loaded = true;
+        }
+        {
+            std::lock_guard<std::mutex> lock(refresh_mutex);
+            refresh_failures.clear();
+            refresh_backoff_until.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lock(ip_history_mutex);
+            ip_history.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lock(connection_pool_mutex);
+            connection_pool.clear();
+        }
+
+        auto folder = Windows::Storage::ApplicationData::Current().LocalFolder();
+        for (auto const* name : { L"Bangumi-ech-config-cache-v1.json", L"Bangumi-ech-config-cache-v1.json.tmp",
+                                  L"Bangumi-target-ip-cache-v1.json", L"Bangumi-target-ip-cache-v1.json.tmp" })
+        {
+            auto item = folder.TryGetItemAsync(name).get();
+            if (item) item.DeleteAsync(Windows::Storage::StorageDeleteOption::PermanentDelete).get();
+        }
+    }
+
     IAsyncOperation<hstring> EchHttpClient::SendAsync(hstring const& url, hstring const& method, hstring const& headersJson, Windows::Storage::Streams::IBuffer const& body, bool enableEch, Windows::Foundation::TimeSpan const& timeout, hstring const& excludedIp)
     {
         winrt::com_array<uint8_t> bytes;

@@ -16,7 +16,7 @@
     </UserControl.Resources>
 
     <Grid Height="32">
-        <Grid x:Name="AppTitleBar" Background="{ThemeResource PinkAcrylicWindowBrush}">
+        <Grid x:Name="AppTitleBar" Background="{ThemeResource AppTitleBarSolidBackgroundBrush}">
             <!-- Width of the padding columns is set in LayoutMetricsChanged handler. -->
             <!-- Using padding columns instead of Margin ensures that the background
                  paints the area under the caption control buttons (for transparent buttons). -->
@@ -25,21 +25,10 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition x:Name="RightPaddingColumn" Width="188"/>
             </Grid.ColumnDefinitions>
-            <!-- 标题图片及文字 -->
+            <!-- 标题文字 -->
             <Grid Grid.Column="1"
                   Visibility="{x:Bind common:Converters.CollapsedIf(IsLoading), Mode=OneWay}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Image Source="/Assets/Square44x44Logo.png" 
-                       Grid.Column="0" 
-                       Visibility="{x:Bind ImageVisibility, Mode=OneWay}"
-                       Width="40" 
-                       Height="32" 
-                       Margin="8,0,0,0"/>
                 <TextBlock x:Name="AppTitleTextBlock"
-                           Grid.Column="1" 
                            Text="{x:Bind Text, Mode=OneWay}" 
                            Style="{ThemeResource AppTitleBarTextBlockStyle}"
                            Margin="8,0,0,0"/>

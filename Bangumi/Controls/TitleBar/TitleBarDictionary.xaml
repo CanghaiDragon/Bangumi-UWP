@@ -19,11 +19,8 @@
     <Color x:Key="AppTitleBarAcrylicBackgroundColor">#d26585</Color>
     <Color x:Key="AppTitleBarButtonHoverColor">#2effffff</Color>
     <Color x:Key="AppTitleBarButtonPressedColor">#55ffffff</Color>
-    <AcrylicBrush x:Key="PinkAcrylicWindowBrush"
-                  BackgroundSource="HostBackdrop"
-                  TintColor="{ThemeResource AppTitleBarAcrylicBackgroundColor}" 
-                  TintOpacity="0.5"
-                  FallbackColor="{ThemeResource AppTitleBarFallbackBackgroundColor}" />
+    <SolidColorBrush x:Key="AppTitleBarSolidBackgroundBrush"
+                     Color="{ThemeResource AppTitleBarFallbackBackgroundColor}" />
     <Style x:Key="AppTitleBarTextBlockStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="XamlAutoFontFamily" />
         <Setter Property="FontWeight" Value="Normal" />

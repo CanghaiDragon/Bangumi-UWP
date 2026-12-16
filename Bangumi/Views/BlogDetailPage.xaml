@@ -5,7 +5,7 @@
     xmlns:common="using:Bangumi.Common"
     xmlns:controls="using:Bangumi.Controls"
     xmlns:models="using:Bangumi.Api.Models"
-    Background="{ThemeResource SystemChromeLowColor}"
+    Background="{ThemeResource BangumiPageBackgroundBrush}"
     NavigationCacheMode="Disabled">
     <Page.Resources>
         <FontFamily x:Key="BangumiEmojiFont">ms-appx:///Assets/Fonts/BgmV3_1.ttf#Bgm</FontFamily>

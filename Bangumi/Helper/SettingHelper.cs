@@ -24,6 +24,18 @@ namespace Bangumi.Helper
             get => Get();
         }
 
+        public static bool DynamicTilesEnabled
+        {
+            get => Get();
+            set => Set(value);
+        }
+
+        public static bool UseAcrylicBackground
+        {
+            get => Get();
+            set => Set(value);
+        }
+
         public static bool SubjectComplete
         {
             set => Set(value);

@@ -3,7 +3,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:models="using:Bangumi.Api.Models"
       xmlns:controls="using:Bangumi.Controls"
-      Background="{ThemeResource SystemChromeLowColor}">
+      Background="{ThemeResource BangumiPageBackgroundBrush}">
     <Page.Resources>
         <DataTemplate x:Key="CharacterTemplate" x:DataType="models:MonoRelatedPerson">
             <Button Click="Character_Click" Background="Transparent" BorderThickness="0" Padding="4" HorizontalContentAlignment="Stretch">

@@ -15,6 +15,7 @@ using Bangumi.Api.Models;
 using Bangumi.Common;
 using Bangumi.Data;
 using Bangumi.Helper;
+using Bangumi.Networking;
 using Bangumi.ViewModels;
 using Flurl.Http;
 using Polly;
@@ -23,6 +24,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.ApplicationModel.Background;
@@ -80,7 +82,8 @@ namespace Bangumi.BackgroundTasks
                 {
                     // 初始化 BangumiData 对象
                     BangumiData.Init(Path.Combine(ApplicationData.Current.LocalFolder.Path, "bangumi-data"),
-                                     SettingHelper.UseBiliApp);
+                                     SettingHelper.UseBiliApp, downloadStringAsync: BangumiDataTransport.GetStringAsync);
+                    await BangumiData.AutoCheckTask;
 
                     if (!BangumiApi.BgmCache.IsUpdatedToday)
                     {
@@ -98,6 +101,7 @@ namespace Bangumi.BackgroundTasks
                         using (var semaphore = new SemaphoreSlim(2))
                         {
                             var retryPolicy = Policy.Handle<FlurlHttpException>(r => r.StatusCode == 503)
+                                .Or<HttpRequestException>(r => r.Message.IndexOf("HTTP 503", StringComparison.OrdinalIgnoreCase) >= 0)
                                 .WaitAndRetryAsync(3, retryAttempt =>
                                     TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)));
                             foreach (var item in watchingsNotCached)
@@ -152,10 +156,11 @@ namespace Bangumi.BackgroundTasks
             }
             catch (BgmUnauthorizedException e)
             {
-                // 取消所有后台任务
+                // 取消原有的续期和通知任务，保留独立的动态磁贴任务。
                 foreach (var cur in BackgroundTaskRegistration.AllTasks)
                 {
-                    cur.Value.Unregister(true);
+                    if (cur.Value.Name == Constants.RefreshTokenTask || cur.Value.Name == Constants.ToastBackgroundTask)
+                        cur.Value.Unregister(true);
                 }
                 ToastNotificationHelper.Toast("后台任务", "用户认证过期，后台任务已取消。");
                 Bangumi.Api.Common.DebugOutput.WriteLine($"[Background.Refresh] FAILED type={e.GetType().Name}");

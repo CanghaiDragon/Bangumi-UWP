@@ -3,6 +3,7 @@ namespace Bangumi.Network.Native
     runtimeclass EchHttpClient
     {
         EchHttpClient();
+        Windows.Foundation.IAsyncAction ClearCacheAsync();
         Windows.Foundation.IAsyncOperation<String> SendAsync(
             String url,
             String method,

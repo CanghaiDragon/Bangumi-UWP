@@ -247,10 +247,11 @@ namespace Bangumi.Api.Services
             }
             catch (FlurlHttpException e)
             {
-                if (e.Call.HttpResponseMessage.StatusCode == HttpStatusCode.Unauthorized)
+                if (e.StatusCode == (int)HttpStatusCode.Unauthorized)
                 {
                     await RefreshToken().ConfigureAwait(false);
                 }
+                else throw;
             }
             catch (OAuthTransportException e)
             {
@@ -258,6 +259,7 @@ namespace Bangumi.Api.Services
                 {
                     await RefreshToken().ConfigureAwait(false);
                 }
+                else throw;
             }
             finally
             {

@@ -10,9 +10,10 @@
         // 将自己申请的应用相关信息填入，Bangumi 开发者平台： https://bgm.tv/dev/app
         public const string ClientId = "bgm79896b1fb2ed82abf";
         public const string ClientSecret = "03d37058bac10ed3b957a7ae73296bc5";
-        public const string RedirectUrl = "bangumiuwp://authorize";
+        public const string RedirectUrl = "canghaidragon-bangumi://authorize";
 
         public const string RefreshTokenTask = "RefreshTokenTask";
         public const string ToastBackgroundTask = "ToastBackgroundTask";
+        public const string LiveTileBackgroundTask = "LiveTileBackgroundTask";
     }
 }

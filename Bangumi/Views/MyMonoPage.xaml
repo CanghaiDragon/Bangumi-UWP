@@ -3,7 +3,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:models="using:Bangumi.Api.Models"
       xmlns:controls="using:Bangumi.Controls"
-      Background="{ThemeResource SystemChromeLowColor}">
+      Background="{ThemeResource BangumiPageBackgroundBrush}">
     <Page.Resources>
         <DataTemplate x:Key="MonoItemTemplate" x:DataType="models:UserMonoItem">
             <StackPanel Width="112" Margin="4" Spacing="6">

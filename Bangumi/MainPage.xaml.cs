@@ -163,7 +163,8 @@ namespace Bangumi
                 // 初始化 BangumiData 对象
                 BangumiData.Init(Path.Combine(ApplicationData.Current.LocalFolder.Path, "bangumi-data"),
                                  SettingHelper.UseBiliApp,
-                                 (message) => NotificationHelper.Notify(message));
+                                 (message) => NotificationHelper.Notify(message),
+                                 BangumiDataTransport.GetStringAsync);
             }
 
         }
@@ -391,6 +392,8 @@ namespace Bangumi
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
+            try { await LiveTileHelper.DisableAsync(); }
+            catch (Exception ex) { Bangumi.Api.Common.DebugOutput.WriteLine("[LiveTile] LOGOUT_CLEANUP_FAILED type=" + ex.GetType().Name); }
             if (BangumiApi.BgmOAuth.IsLogin) BangumiApi.BgmOAuth.DeleteUserFiles();
             await BangumiWebSession.Current.ClearAsync();
             NavigateToPage(typeof(CalendarPage), null, new SuppressNavigationTransitionInfo());

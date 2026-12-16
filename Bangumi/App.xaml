@@ -4,7 +4,14 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Bangumi">
     <Application.Resources>
-        <ResourceDictionary />
+        <ResourceDictionary>
+            <AcrylicBrush x:Key="BangumiPageBackgroundBrush"
+                          BackgroundSource="HostBackdrop"
+                          TintColor="{ThemeResource SystemChromeLowColor}"
+                          FallbackColor="{ThemeResource SystemChromeLowColor}"
+                          TintOpacity="0.8"
+                          AlwaysUseFallback="True" />
+        </ResourceDictionary>
     </Application.Resources>
 
 </Application>

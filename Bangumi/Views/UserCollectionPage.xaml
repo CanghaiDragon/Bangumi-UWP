@@ -11,7 +11,7 @@
     xmlns:appcontrols="using:Bangumi.Controls"
     NavigationCacheMode="Disabled"
     mc:Ignorable="d"
-    Background="{ThemeResource SystemChromeLowColor}">
+    Background="{ThemeResource BangumiPageBackgroundBrush}">
 
     <Page.Resources>
         <CollectionViewSource x:Name="cvsGroups" Source="{x:Bind ViewModel.PagedSubjectCollection, Mode=OneWay}" IsSourceGrouped="True" ItemsPath="Items"/>
@@ -75,19 +75,21 @@
                 <ComboBoxItem Content="动画"/><ComboBoxItem Content="书籍"/><ComboBoxItem Content="音乐"/><ComboBoxItem Content="游戏"/><ComboBoxItem Content="三次元"/>
             </ComboBox>
         </Grid>
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="12,0,12,6"
-                    Visibility="{x:Bind common:Converters.VisibleIf(ViewModel.IsDetailToolbarVisible), Mode=OneWay}">
-            <TextBox x:Name="DetailSearchBox" Width="260" PlaceholderText="搜索名称、吐槽或标签"
+        <Grid Grid.Row="1" Margin="12,0,12,6" RowSpacing="8" ColumnSpacing="8"
+              Visibility="{x:Bind common:Converters.VisibleIf(ViewModel.IsDetailToolbarVisible), Mode=OneWay}">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBox x:Name="DetailSearchBox" Grid.Row="0" Grid.ColumnSpan="2" MinWidth="0" PlaceholderText="搜索名称、吐槽或标签"
                      IsEnabled="{x:Bind common:Converters.Not(ViewModel.IsUpdating), Mode=OneWay}" TextChanged="DetailSearchBox_TextChanged"/>
-            <ComboBox x:Name="DetailFilterComboBox" Width="130" SelectedIndex="0"
+            <ComboBox x:Name="DetailFilterComboBox" Grid.Row="1" Grid.Column="0" MinWidth="0" HorizontalAlignment="Stretch" SelectedIndex="0"
                       IsEnabled="{x:Bind common:Converters.Not(ViewModel.IsUpdating), Mode=OneWay}" SelectionChanged="DetailOptions_SelectionChanged">
                 <ComboBoxItem Content="全部条目"/><ComboBoxItem Content="有评分"/><ComboBoxItem Content="有吐槽"/>
             </ComboBox>
-            <ComboBox x:Name="DetailSortComboBox" Width="150" SelectedIndex="0"
+            <ComboBox x:Name="DetailSortComboBox" Grid.Row="1" Grid.Column="1" MinWidth="0" HorizontalAlignment="Stretch" SelectedIndex="0"
                       IsEnabled="{x:Bind common:Converters.Not(ViewModel.IsUpdating), Mode=OneWay}" SelectionChanged="DetailOptions_SelectionChanged">
                 <ComboBoxItem Content="默认顺序"/><ComboBoxItem Content="评分从高到低"/><ComboBoxItem Content="名称"/>
             </ComboBox>
-        </StackPanel>
+        </Grid>
         <SemanticZoom x:Name="CollectionSemanticZoom" Grid.Row="2" ViewChangeStarted="CollectionSemanticZoom_ViewChangeStarted">
             <SemanticZoom.ZoomedInView>
                 <controls:AdaptiveGridView x:Name="MyGridView" ItemsSource="{x:Bind cvsGroups.View}" Padding="12,0,12,8"

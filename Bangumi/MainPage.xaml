@@ -12,7 +12,7 @@
     NavigationCacheMode="Enabled"
     Loaded="Page_Loaded"
     Loading="Page_Loading"
-    Background="{ThemeResource SystemChromeLowColor}">
+    Background="{ThemeResource BangumiPageBackgroundBrush}">
 
     <Page.Resources>
         <MenuFlyout x:Key="AccountFlyout">
@@ -32,9 +32,8 @@
         </Grid.RowDefinitions>
 
         <local2:TitleBarEx x:Name="TitleBar" 
-                           Text="Bangumi 番组计划"
-                           IsBackEnabled="{x:Bind CanGoBack, Mode=OneWay}"
-                           ImageVisibility="{x:Bind common:Converters.CollapsedIf(CanGoBack), Mode=OneWay}"/>
+                           Text="Bangumi UWP"
+                           IsBackEnabled="{x:Bind CanGoBack, Mode=OneWay}"/>
 
         <NavigationView x:Name="NavView"
                         Grid.Row="1"

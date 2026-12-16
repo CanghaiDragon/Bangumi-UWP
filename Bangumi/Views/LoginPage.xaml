@@ -9,7 +9,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
     Loaded="Page_Loaded"
-    Background="{ThemeResource SystemChromeLowColor}">
+    Background="{ThemeResource BangumiPageBackgroundBrush}">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -26,7 +26,7 @@
         </Grid.ColumnDefinitions>
 
         <local2:TitleBarEx Grid.ColumnSpan="2"
-                           Text="Bangumi 番组计划"
+                           Text="Bangumi UWP"
                            IsBackEnabled="False"/>
 
         <Image Name="WelcomeImage"

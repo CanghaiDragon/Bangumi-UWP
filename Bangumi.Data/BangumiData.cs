@@ -12,8 +12,10 @@ namespace Bangumi.Data
 {
     public static class BangumiData
     {
-        private const string BangumiDataUrl = "https://api.github.com/repos/bangumi-data/bangumi-data/tags";
+        private const string BangumiDataUrl = "https://cdn.jsdelivr.net/npm/bangumi-data@0.3/package.json";
         private const string BangumiDataCDNUrl = "https://cdn.jsdelivr.net/npm/bangumi-data@0.3/dist/data.json";
+        private static Func<Uri, Task<string>> _downloadStringAsync;
+        public static Task AutoCheckTask { get; private set; } = Task.CompletedTask;
         private static BangumiDataSet _dataSet;
         private static Dictionary<string, string> _seasonIdMap;
         private static VersionInfo _info = new VersionInfo();
@@ -101,8 +103,10 @@ namespace Bangumi.Data
         /// </summary>
         /// <param name="dataFolderPath">文件夹路径</param>
         /// <param name="useBiliApp">是否将链接转换为使用 哔哩哔哩动画 启动协议</param>
-        public static void Init(string dataFolderPath, bool useBiliApp = false, Action<string> autoCheckCallback = null)
+        public static void Init(string dataFolderPath, bool useBiliApp = false, Action<string> autoCheckCallback = null,
+            Func<Uri, Task<string>> downloadStringAsync = null)
         {
+            _downloadStringAsync = downloadStringAsync;
             _folderPath = dataFolderPath ?? throw new ArgumentNullException(nameof(dataFolderPath));
             if (!Directory.Exists(_folderPath))
             {
@@ -140,7 +144,7 @@ namespace Bangumi.Data
                     await SaveConfig();
                 }
             }).Wait();
-            Task.Run(async () =>
+            AutoCheckTask = Task.Run(async () =>
             {
                 // 自动检查更新
                 if (_info.AutoCheck && DateTimeOffset.UtcNow.Date >= _info.LastUpdate.Date.AddDays(_info.CheckInterval))
@@ -155,7 +159,12 @@ namespace Bangumi.Data
                     }
                     else
                     {
-                        if (Version != await GetLatestVersion())
+                        var latest = await GetLatestVersion();
+                        if (string.IsNullOrEmpty(latest))
+                        {
+                            return;
+                        }
+                        if (!string.Equals(Version?.TrimStart('v', 'V'), latest, StringComparison.OrdinalIgnoreCase))
                         {
                             autoCheckCallback?.Invoke("发现新版本 bangumi-data，请前往设置手动更新！");
                         }
@@ -240,7 +249,7 @@ namespace Bangumi.Data
                         if (!_seasonIdMap.TryGetValue(biliSite.Id, out var seasonId))
                         {
                             var url = $"https://api.bilibili.com/pgc/review/user?media_id={biliSite.Id}";
-                            var result = await url.GetJsonAsync<JsonElement>();
+                            var result = JsonSerializer.Deserialize<JsonElement>(await GetStringAsync(url));
                             seasonId = result.GetProperty("result").GetProperty("media").GetProperty("season_id").GetInt64().ToString();
                             _seasonIdMap.Add(biliSite.Id, seasonId);
                             _ = FileHelper.WriteTextAsync(AppFile.Map_json.GetFilePath(_folderPath),
@@ -332,9 +341,10 @@ namespace Bangumi.Data
         {
             try
             {
-                var result = await BangumiDataUrl.WithHeader("User-Agent", "Bangumi UWP").GetJsonAsync<JsonElement>();
-                // 返回第一个 tag 版本号
-                LatestVersion = result[0].GetProperty("name").GetString();
+                var result = JsonSerializer.Deserialize<JsonElement>(await GetStringAsync(BangumiDataUrl));
+                LatestVersion = result.GetProperty("version").GetString()?.TrimStart('v', 'V');
+                if (string.IsNullOrWhiteSpace(LatestVersion) || !System.Text.RegularExpressions.Regex.IsMatch(LatestVersion, @"^0\.3\.\d+$"))
+                    throw new FormatException("bangumi-data 版本信息无效。");
                 return LatestVersion;
             }
             catch (Exception e)
@@ -361,7 +371,7 @@ namespace Bangumi.Data
                     return false;
                 }
                 // 已是最新版本
-                if (_info.Version == LatestVersion)
+                if (string.Equals(_info.Version?.TrimStart('v', 'V'), LatestVersion, StringComparison.OrdinalIgnoreCase))
                 {
                     _info.LastUpdate = DateTimeOffset.UtcNow;
                     await SaveConfig();
@@ -376,9 +386,14 @@ namespace Bangumi.Data
             try
             {
                 // 下载并保存数据
-                var data = await BangumiDataCDNUrl.GetStringAsync();
-                _dataSet = BangumiDataSet.FromJson(data);
+                var dataUrl = string.IsNullOrEmpty(LatestVersion) ? BangumiDataCDNUrl
+                    : $"https://cdn.jsdelivr.net/npm/bangumi-data@{LatestVersion}/dist/data.json";
+                var data = await GetStringAsync(dataUrl);
+                var dataSet = BangumiDataSet.FromJson(data);
+                if (dataSet?.Items == null || dataSet.SiteMeta == null)
+                    throw new FormatException("bangumi-data 数据格式无效。");
                 await FileHelper.WriteTextAsync(AppFile.Data_json.GetFilePath(_folderPath), data);
+                _dataSet = dataSet;
                 _info.Version = LatestVersion;
                 _info.LastUpdate = DateTimeOffset.UtcNow;
                 // 未设置站点时，设置默认值
@@ -401,6 +416,10 @@ namespace Bangumi.Data
         #endregion
 
         #region 私有方法
+        private static Task<string> GetStringAsync(string url) => _downloadStringAsync != null
+            ? _downloadStringAsync(new Uri(url))
+            : url.WithHeader("User-Agent", "Bangumi UWP").GetStringAsync();
+
         /// <summary>
         /// 根据Bangumi的ID返回所有放送网站
         /// </summary>

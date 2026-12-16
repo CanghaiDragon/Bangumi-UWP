@@ -12,7 +12,7 @@
     Loaded="Page_Loaded"
     NavigationCacheMode="Enabled"
     mc:Ignorable="d"
-    Background="{ThemeResource SystemChromeLowColor}">
+    Background="{ThemeResource BangumiPageBackgroundBrush}">
 
     <Page.Resources>
         <ResourceDictionary>

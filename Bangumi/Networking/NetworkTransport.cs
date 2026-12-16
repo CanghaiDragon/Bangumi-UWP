@@ -79,6 +79,83 @@ namespace Bangumi.Networking
         }
     }
 
+    internal static class EchCache
+    {
+        private static readonly string[] FileNames =
+        {
+            "Bangumi-ech-config-cache-v1.json", "Bangumi-ech-config-cache-v1.json.tmp",
+            "Bangumi-target-ip-cache-v1.json", "Bangumi-target-ip-cache-v1.json.tmp"
+        };
+
+        public static long GetPersistedSize()
+        {
+            long size = 0;
+            foreach (var name in FileNames)
+            {
+                string path = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, name);
+                try
+                {
+                    if (System.IO.File.Exists(path)) size += new System.IO.FileInfo(path).Length;
+                }
+                catch (System.IO.IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            return size;
+        }
+
+        public static async Task ClearAsync()
+        {
+#if BANGUMI_ECH_X64
+            await new Bangumi.Network.Native.EchHttpClient().ClearCacheAsync();
+#else
+            foreach (var name in FileNames)
+            {
+                string path = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, name);
+                if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+            }
+            await Task.CompletedTask;
+#endif
+        }
+    }
+
+    internal static class BangumiDataTransport
+    {
+        public static async Task<string> GetStringAsync(Uri uri)
+        {
+            if (uri == null || uri.Scheme != Uri.UriSchemeHttps ||
+                !(string.Equals(uri.Host, "cdn.jsdelivr.net", StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(uri.Host, "api.bilibili.com", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("不支持的 bangumi-data 请求地址。");
+
+            // Bilibili is an independent service; the Bangumi ECH configuration is not its ECH configuration.
+            bool useBilibili = string.Equals(uri.Host, "api.bilibili.com", StringComparison.OrdinalIgnoreCase);
+            string originalHost = uri.Host;
+            for (int redirect = 0; redirect <= 4; redirect++)
+            {
+                var request = new NetworkRequest
+                {
+                    Uri = uri,
+                    Method = "GET",
+                    Headers = new Dictionary<string, string> { ["Accept"] = "application/json", ["User-Agent"] = "Bangumi UWP" },
+                    Timeout = TimeSpan.FromSeconds(60),
+                    Category = NetworkRequestCategory.Api
+                };
+                var response = useBilibili
+                    ? await new SystemNetworkTransport().SendAsync(request)
+                    : await SelectedNetworkTransport.SendAsync(request);
+                if (response.IsSuccessStatusCode)
+                    return System.Text.Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+                if (response.StatusCode < 300 || response.StatusCode >= 400 || redirect == 4 ||
+                    response.Headers == null || !response.Headers.TryGetValue("Location", out var location) ||
+                    !Uri.TryCreate(uri, location, out var next) || next.Scheme != Uri.UriSchemeHttps ||
+                    !string.Equals(next.Host, originalHost, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"bangumi-data 请求失败（HTTP {response.StatusCode}）。");
+                uri = next;
+            }
+            throw new InvalidOperationException("bangumi-data 请求重定向次数过多。");
+        }
+    }
+
     public static class NetworkImageLoader
     {
         private static int _invalidImageSourceLogged;

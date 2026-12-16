@@ -1549,90 +1549,156 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<CollectionStatusE> UpdateStatus(
             string subjectId, CollectionStatusType collectionStatusEnum,
-            string comment = "", string rating = "", string privacy = "0", string tags = null)
+            string comment = null, string rating = null, string privacy = null, string tags = null)
         {
+            if (string.IsNullOrWhiteSpace(subjectId)) throw new ArgumentException("条目 ID 不能为空。", nameof(subjectId));
             if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
-            {
                 throw new InvalidOperationException("请先登录并授权后再修改收藏。需要 OAuth write:collection 权限。");
-            }
 
-            if (!int.TryParse(rating, System.Globalization.NumberStyles.Integer,
-                System.Globalization.CultureInfo.InvariantCulture, out var rate))
-            {
-                rate = 0;
-            }
+            // Read the existing values before a partial update so that quick actions do not erase them.
+            var previous = await Status(subjectId);
+            var normalizedTags = tags == null ? null : tags.Split(new[] { ' ', '\t', '\r', '\n', ',', '，' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(tag => tag.Trim()).Where(tag => tag.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (rating != null && (!int.TryParse(rating, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsedRate) || parsedRate < 0 || parsedRate > 10))
+                throw new ArgumentException("评分必须在 0 到 10 之间。", nameof(rating));
+            int rate = rating == null ? previous?.Rating ?? 0 : int.Parse(rating, System.Globalization.CultureInfo.InvariantCulture);
+            string effectiveComment = comment ?? previous?.Comment ?? string.Empty;
+            string effectivePrivacy = privacy ?? (previous?.Private == 1 ? "1" : "0");
+            var effectiveTags = normalizedTags ?? previous?.Tags ?? new List<string>();
 
-            var uri = new Uri($"{HOST}/v0/users/-/collections/{Uri.EscapeDataString(subjectId)}");
-            var payload = new Dictionary<string, object>
+            if (previous?.Status?.Id == collectionStatusEnum && previous.Rating == rate &&
+                string.Equals(previous.Comment ?? string.Empty, effectiveComment, StringComparison.Ordinal) &&
+                previous.Private == (effectivePrivacy == "1" ? 1 : 0) &&
+                new HashSet<string>(previous.Tags ?? new List<string>(), StringComparer.OrdinalIgnoreCase).SetEquals(effectiveTags))
+                return previous;
+
+            var uri = new Uri($"{HOST}/collection/{Uri.EscapeDataString(subjectId)}/update");
+            var fields = new List<KeyValuePair<string, string>>
             {
-                ["type"] = (int)collectionStatusEnum,
-                ["rate"] = rate,
-                ["comment"] = comment ?? string.Empty,
-                ["private"] = privacy == "1"
+                new KeyValuePair<string, string>("status", collectionStatusEnum.GetValue()),
+                new KeyValuePair<string, string>("comment", effectiveComment),
+                new KeyValuePair<string, string>("rating", rate.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                new KeyValuePair<string, string>("privacy", effectivePrivacy),
+                new KeyValuePair<string, string>("tags", string.Join(" ", effectiveTags))
             };
-            List<string> normalizedTags = null;
-            if (tags != null)
-            {
-                normalizedTags = tags.Split(new[] { ' ', '\t', '\r', '\n', ',', '，' }, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(tag => tag.Trim())
-                    .Where(tag => tag.Length > 0)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-                payload["tags"] = normalizedTags;
-            }
-
+            bool websiteFallback = false;
             try
             {
-                // POST creates a collection if needed and updates it otherwise.
-                // SendEchApiAsync uses the configured SelectedNetworkTransport for both System and ECH.
-                await SendEchApiAsync(uri, "POST",
-                    new Dictionary<string, string>
+                var response = await SendEchApiAsync(uri, "POST", new Dictionary<string, string>
+                {
+                    ["Accept"] = "application/json",
+                    ["Content-Type"] = "application/x-www-form-urlencoded"
+                }, await EncodeFormAsync(fields), allowNotFound: true);
+                websiteFallback = response.StatusCode == (int)HttpStatusCode.NotFound;
+                if (!websiteFallback)
+                {
+                    string body = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+                    if (string.IsNullOrWhiteSpace(body)) throw new InvalidOperationException("收藏更新没有返回可确认的结果。");
+                    using (var json = JsonDocument.Parse(body))
                     {
-                        ["Accept"] = "application/json",
-                        ["Content-Type"] = "application/json"
-                    }, JsonSerializer.SerializeToUtf8Bytes(payload));
+                        var root = json.RootElement;
+                        if (root.ValueKind != JsonValueKind.Object) throw new InvalidOperationException("收藏更新返回了无法识别的结果。");
+                        if (root.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out var codeValue) && codeValue == 404)
+                            websiteFallback = true;
+                        else if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String &&
+                                 !string.IsNullOrWhiteSpace(error.GetString()) && !string.Equals(error.GetString(), "OK", StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException("收藏更新被服务器拒绝：" + error.GetString());
+                        else if (root.TryGetProperty("code", out code) && code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out codeValue) && codeValue >= 400)
+                            throw new InvalidOperationException("收藏更新被服务器拒绝，错误代码：" + codeValue);
+                        else if (!root.TryGetProperty("status", out _) && !root.TryGetProperty("error", out _) && !root.TryGetProperty("code", out _))
+                            throw new InvalidOperationException("收藏更新返回了无法确认的结果。");
+                    }
+                }
+                if (websiteFallback)
+                    await UpdateStatusOnWebsiteAsync(subjectId, collectionStatusEnum, rate, effectiveComment, effectivePrivacy, effectiveTags);
             }
             catch (HttpRequestException ex) when (ex.Message.IndexOf("HTTP 403", StringComparison.OrdinalIgnoreCase) >= 0)
             {
-                Bangumi.Api.Common.DebugOutput.WriteLine(
-                    $"[Collection.Update] FAILED subjectId={subjectId} method=POST host={uri.Host} path={uri.AbsolutePath} status=403 transport={(UseEchForApi ? "ECH" : "System")}");
                 throw new HttpRequestException("修改收藏被 Bangumi 拒绝（HTTP 403）。请重新登录并授予 write:collection 权限后重试。", ex);
             }
             catch (Exception ex)
             {
-                Bangumi.Api.Common.DebugOutput.WriteLine(
-                    $"[Collection.Update] FAILED subjectId={subjectId} method=POST host={uri.Host} path={uri.AbsolutePath} type={ex.GetType().Name} transport={(UseEchForApi ? "ECH" : "System")}");
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Collection.Update] FAILED subjectId={subjectId} path={(websiteFallback ? "website" : "legacy-api")} type={ex.GetType().Name}");
                 throw;
             }
 
-            var cachedStatus = _bgmCache.Status(subjectId);
-            var subjectType = _bgmCache.Subject(subjectId)?.Type ?? SubjectType.Anime;
-            var result = new CollectionStatusE
-            {
-                Status = new CollectionStatus
-                {
-                    Id = collectionStatusEnum,
-                    Type = collectionStatusEnum.GetValue(),
-                    Name = collectionStatusEnum.GetDesc(subjectType)
-                },
-                Rating = rate,
-                Comment = comment ?? string.Empty,
-                Tags = normalizedTags ?? cachedStatus?.Tags ?? new List<string>(),
-                EpStatus = cachedStatus?.EpStatus ?? 0,
-                VolStatus = cachedStatus?.VolStatus ?? 0,
-                LastTouch = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                Private = privacy == "1" ? 1 : 0,
-                User = cachedStatus?.User
-            };
-            var updatedStatus = _bgmCache.UpdateStatus(subjectId, result);
             if (tags != null)
             {
                 Interlocked.Increment(ref _userTagsCacheVersion);
                 _userTagsCache.Clear();
             }
-            Bangumi.Api.Common.DebugOutput.WriteLine(
-                $"[Collection.Update] SUCCESS subjectId={subjectId} method=POST host={uri.Host} path={uri.AbsolutePath} tagsCount={result.Tags?.Count ?? 0} transport={(UseEchForApi ? "ECH" : "System")}");
-            return updatedStatus;
+            try
+            {
+                var confirmed = await Status(subjectId);
+                if (confirmed?.Status?.Id == collectionStatusEnum && confirmed.Rating == rate &&
+                    string.Equals(confirmed.Comment ?? string.Empty, effectiveComment, StringComparison.Ordinal) &&
+                    confirmed.Private == (effectivePrivacy == "1" ? 1 : 0) &&
+                    new HashSet<string>(confirmed.Tags ?? new List<string>(), StringComparer.OrdinalIgnoreCase).SetEquals(effectiveTags))
+                    return confirmed;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Collection.Update] REFRESH_FAILED subjectId={subjectId} type={ex.GetType().Name}");
+            }
+
+            // Do not invent an updated timestamp when the read endpoint is delayed or unavailable.
+            var subjectType = _bgmCache.Subject(subjectId)?.Type ?? SubjectType.Anime;
+            return _bgmCache.UpdateStatus(subjectId, new CollectionStatusE
+            {
+                Status = new CollectionStatus { Id = collectionStatusEnum, Type = collectionStatusEnum.GetValue(), Name = collectionStatusEnum.GetDesc(subjectType) },
+                Rating = rate, Comment = effectiveComment, Tags = effectiveTags,
+                EpStatus = previous?.EpStatus ?? 0, VolStatus = previous?.VolStatus ?? 0,
+                LastTouch = previous?.LastTouch ?? 0, Private = effectivePrivacy == "1" ? 1 : 0, User = previous?.User
+            });
+        }
+
+        private async Task UpdateStatusOnWebsiteAsync(string subjectId, CollectionStatusType collectionStatus, int rate,
+            string comment, string privacy, List<string> tags)
+        {
+            var subjectUri = new Uri($"https://bgm.tv/subject/{Uri.EscapeDataString(subjectId)}");
+            var subjectPage = await SendAuthenticatedTimelineActionAsync(subjectUri, "GET", null, "https://bgm.tv/", "Collection.Update.FormHash");
+            if (subjectPage.StatusCode < 200 || subjectPage.StatusCode > 299)
+                throw new HttpRequestException($"读取收藏编辑凭证失败，HTTP {subjectPage.StatusCode}。");
+            var formHash = ParseSubjectCollectionFormHash(Encoding.UTF8.GetString(subjectPage.Body ?? Array.Empty<byte>()));
+            if (string.IsNullOrWhiteSpace(formHash)) throw new InvalidOperationException("条目页面未提供收藏编辑凭证，请重新登录后重试。");
+            var uri = new Uri($"https://bgm.tv/subject/{Uri.EscapeDataString(subjectId)}/interest/update?gh={Uri.EscapeDataString(formHash)}");
+            var form = new[]
+            {
+                new KeyValuePair<string, string>("referer", "subject"),
+                new KeyValuePair<string, string>("interest", ((int)collectionStatus).ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                new KeyValuePair<string, string>("rating", rate.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                new KeyValuePair<string, string>("tags", string.Join(" ", tags)),
+                new KeyValuePair<string, string>("comment", comment),
+                new KeyValuePair<string, string>("privacy", privacy),
+                new KeyValuePair<string, string>("update", "保存")
+            };
+            var response = await SendAuthenticatedTimelineActionAsync(uri, "POST", await EncodeFormAsync(form), subjectUri.AbsoluteUri, "Collection.Update.Website");
+            if ((response.StatusCode < 200 || response.StatusCode > 299) && response.StatusCode != 302 && response.StatusCode != 303)
+                throw new HttpRequestException($"网页收藏更新失败，HTTP {response.StatusCode}。");
+            if (response.StatusCode == 302 || response.StatusCode == 303)
+            {
+                string location = null;
+                response.Headers?.TryGetValue("Location", out location);
+                if (string.IsNullOrWhiteSpace(location) || !Uri.TryCreate(uri, location, out var target) ||
+                    target.Scheme != Uri.UriSchemeHttps || target.Host != "bgm.tv" || target.AbsolutePath.StartsWith("/login", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("网站登录会话已失效或更新结果无法确认，请重新登录后检查收藏。");
+            }
+            else
+            {
+                var body = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+                if (Regex.IsMatch(body, "<form[^>]+(?:id|action)=[\\\"'](?:login|/login)", RegexOptions.IgnoreCase))
+                    throw new InvalidOperationException("网站登录会话已失效，请重新登录后重试。");
+            }
+            // Website updates can be delayed; verify the server state before reporting success.
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            var confirmed = await Status(subjectId);
+            if (confirmed?.Status?.Id != collectionStatus || confirmed.Rating != rate ||
+                !string.Equals(confirmed.Comment ?? string.Empty, comment, StringComparison.Ordinal) ||
+                confirmed.Private != (privacy == "1" ? 1 : 0) ||
+                !new HashSet<string>(confirmed.Tags ?? new List<string>(), StringComparer.OrdinalIgnoreCase).SetEquals(tags))
+                throw new InvalidOperationException("服务器尚未确认收藏更新，请刷新后检查结果。");
         }
 
         /// <summary>Removes the current user's collection for a subject.</summary>

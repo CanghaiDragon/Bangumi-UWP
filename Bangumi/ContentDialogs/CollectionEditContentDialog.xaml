@@ -16,6 +16,12 @@
     Background="{ThemeResource SystemChromeLowColor}"
     Style="{ThemeResource ContentDialogStyle1}">
 
+    <ContentDialog.Resources>
+        <Style x:Key="ClassicDialogButtonStyle" TargetType="Button">
+            <Setter Property="CornerRadius" Value="0"/>
+        </Style>
+    </ContentDialog.Resources>
+
     <ContentDialog.TitleTemplate>
         <DataTemplate>
             <TextBlock Text="{Binding}" TextWrapping="Wrap" MaxWidth="300"/>

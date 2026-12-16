@@ -11,7 +11,7 @@
     Loaded="{x:Bind ViewModel.Load}"
     mc:Ignorable="d"
     NavigationCacheMode="Enabled"
-    Background="{ThemeResource SystemChromeLowColor}">
+    Background="{ThemeResource BangumiPageBackgroundBrush}">
 
     <Grid>
         <Pivot>
@@ -89,27 +89,6 @@
                             </ToggleSwitch.Header>
                         </ToggleSwitch>
 
-                        <!-- 用户数据缓存 -->
-                        <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
-                                   Text="用户数据缓存"
-                                   Margin="0,10,0,0" />
-                        <TextBlock Margin="0,10,0,0">
-                            <Run Text="缓存大小："/>
-                            <Run Text="{x:Bind ViewModel.UserCacheSize, Mode=OneWay}" />
-                        </TextBlock>
-                        <Button Content="清空缓存" 
-                                IsEnabled="{x:Bind ViewModel.UserCacheCanDelete, Mode=OneWay}"
-                                Margin="0,4,0,0"
-                                Click="{x:Bind ViewModel.DeleteUserCacheFile}"/>
-
-                    </StackPanel>
-                </ScrollViewer>
-            </PivotItem>
-
-            <PivotItem Header="实验性功能"
-                       Margin="0">
-                <ScrollViewer>
-                    <StackPanel Padding="12,10">
                         <ToggleSwitch FontSize="16" IsOn="{x:Bind ViewModel.UseEchForBangumiNetwork, Mode=TwoWay}"
                                       IsEnabled="{x:Bind ViewModel.IsEchForBangumiNetworkSupported, Mode=OneWay}"
                                       OnContent="ECH 直连"
@@ -121,7 +100,7 @@
                                            TextWrapping="Wrap" />
                             </ToggleSwitch.Header>
                         </ToggleSwitch>
-                        <TextBlock Text="适用于 Bangumi 查询、收藏与进度修改及图片加载。登录和 Token 请求仍使用系统网络；ECH 失败时不会自动回退。"
+                        <TextBlock Text="适用于 Bangumi 查询、登录、收藏、进度及图片加载。ECH 失败时不会自动回退。"
                                    Margin="0,0,0,10"
                                    TextWrapping="Wrap" />
 
@@ -135,6 +114,8 @@
                             </ToggleSwitch.Header>
                         </ToggleSwitch>
                         <StackPanel Visibility="{x:Bind ViewModel.UseBangumiData, Mode=OneWay}">
+                            <TextBlock Text="动画资料与放送站点数据由 bangumi-data 提供，检查和下载数据时使用所选网络方式。哔哩哔哩链接转换使用系统网络。"
+                                       Margin="0,0,0,6" TextWrapping="Wrap" />
                             <TextBlock Margin="0,10,0,0">
                                 <Run Text="数据版本："/>
                                 <Run Text="{x:Bind ViewModel.BangumiDataVersion, Mode=OneWay}"/>
@@ -226,6 +207,34 @@
                             </ToggleSwitch>
                         </StackPanel>
 
+                        <ToggleSwitch Header="动态磁贴" OnContent="开启" OffContent="关闭" FontSize="16"
+                                      IsOn="{x:Bind ViewModel.DynamicTilesEnabled, Mode=OneWay}"
+                                      IsEnabled="{x:Bind ViewModel.CanChangeDynamicTiles, Mode=OneWay}"
+                                      Toggled="DynamicTiles_Toggled" Margin="0,10,0,0" />
+                        <TextBlock Text="在 Windows 10 开始菜单的磁贴中轮换显示正在看和正在读的条目封面。"
+                                   TextWrapping="Wrap" />
+
+                        <ToggleSwitch x:Name="AcrylicBackgroundToggle" Header="背景亚克力"
+                                      OnContent="开启" OffContent="关闭" FontSize="16"
+                                      Toggled="AcrylicBackgroundToggle_Toggled" Margin="0,10,0,0" />
+                        <TextBlock Text="在页面空白区域使用亚克力背景；系统关闭透明效果时将显示纯色。"
+                                   TextWrapping="Wrap" />
+
+                        <!-- 用户数据与连接缓存 -->
+                        <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
+                                   Text="用户数据与连接缓存"
+                                   Margin="0,10,0,0" />
+                        <TextBlock Text="包括用户数据、ECH 配置及连接信息，使用时会重新生成。" TextWrapping="Wrap" />
+                        <TextBlock Margin="0,10,0,0">
+                            <Run Text="磁盘缓存大小："/>
+                            <Run Text="{x:Bind ViewModel.UserCacheSize, Mode=OneWay}" />
+                        </TextBlock>
+                        <Button Content="清空缓存"
+                                IsEnabled="{x:Bind ViewModel.UserCacheCanDelete, Mode=OneWay}"
+                                Margin="0,4,0,0"
+                                Click="{x:Bind ViewModel.DeleteUserCacheFile}"/>
+
+
                     </StackPanel>
                 </ScrollViewer>
             </PivotItem>
@@ -233,7 +242,7 @@
             <PivotItem Header="关于" Margin="0">
                 <ScrollViewer>
                     <StackPanel Padding="12,10" Spacing="10">
-                        <TextBlock Text="Bangumi UWP（非官方）" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" />
+                        <TextBlock Text="Bangumi UWP" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" />
                         <TextBlock Text="适用于 Windows 的第三方 Bangumi 客户端。基于原版 Bangumi UWP 持续开发，新增内置 ECH 直连、用户与收藏管理、时间胶囊等功能，并改进界面与使用体验。" TextWrapping="Wrap" />
                         <TextBlock TextWrapping="Wrap">
                             <Run Text="版本：" FontWeight="SemiBold"/><Run Text="v1.0.0"/><LineBreak/>

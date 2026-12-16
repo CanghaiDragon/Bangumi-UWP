@@ -6,6 +6,7 @@ namespace winrt::Bangumi::Network::Native::implementation
     struct EchHttpClient : EchHttpClientT<EchHttpClient>
     {
         EchHttpClient() = default;
+        Windows::Foundation::IAsyncAction ClearCacheAsync();
         Windows::Foundation::IAsyncOperation<hstring> SendAsync(
             hstring const& url,
             hstring const& method,

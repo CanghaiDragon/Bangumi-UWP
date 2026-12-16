@@ -14,7 +14,7 @@
     xmlns:controls1="using:Bangumi.Controls"
     mc:Ignorable="d"
     NavigationCacheMode="Disabled"
-    Background="{ThemeResource SystemChromeLowColor}">
+    Background="{ThemeResource BangumiPageBackgroundBrush}">
 
     <Page.Resources>
         <ResourceDictionary>

@@ -6,7 +6,7 @@
     xmlns:vm="using:Bangumi.ViewModels"
     xmlns:common="using:Bangumi.Common"
     xmlns:apimodels="using:Bangumi.Api.Models"
-    Background="{ThemeResource SystemChromeLowColor}"
+    Background="{ThemeResource BangumiPageBackgroundBrush}"
     NavigationCacheMode="Enabled"
     Loaded="Page_Loaded">
     <Page.Resources>

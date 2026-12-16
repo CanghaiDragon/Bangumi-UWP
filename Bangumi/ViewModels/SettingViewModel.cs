@@ -4,6 +4,7 @@ using Bangumi.ContentDialogs;
 using Bangumi.Controls;
 using Bangumi.Data;
 using Bangumi.Helper;
+using Bangumi.Networking;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -175,10 +176,11 @@ namespace Bangumi.ViewModels
                 else
                 {
                     EnableBangumiAirToast = false;
-                    // 取消所有后台任务
+                    // 取消续期和通知任务，动态磁贴单独管理。
                     foreach (var cur in BackgroundTaskRegistration.AllTasks)
                     {
-                        cur.Value.Unregister(true);
+                        if (cur.Value.Name == Constants.RefreshTokenTask || cur.Value.Name == Constants.ToastBackgroundTask)
+                            cur.Value.Unregister(true);
                     }
                 }
 
@@ -196,7 +198,7 @@ namespace Bangumi.ViewModels
                 {
                     // 获取数据版本
                     BangumiData.Init(Path.Combine(ApplicationData.Current.LocalFolder.Path, "bangumi-data"),
-                                     SettingHelper.UseBiliApp);
+                                     SettingHelper.UseBiliApp, downloadStringAsync: BangumiDataTransport.GetStringAsync);
                 }
                 else
                 {
@@ -344,6 +346,47 @@ namespace Bangumi.ViewModels
         }
 
         private bool _userCacheCanDelete;
+        private bool _dynamicTileChanging;
+
+        public bool DynamicTilesEnabled => SettingHelper.DynamicTilesEnabled;
+        public bool CanChangeDynamicTiles => !_dynamicTileChanging;
+
+        public async Task SetDynamicTilesEnabledAsync(bool enabled)
+        {
+            if (_dynamicTileChanging || enabled == SettingHelper.DynamicTilesEnabled) return;
+            _dynamicTileChanging = true;
+            OnPropertyChanged(nameof(CanChangeDynamicTiles));
+            try
+            {
+                if (enabled)
+                {
+                    if (!BangumiApi.BgmOAuth.IsLogin) throw new InvalidOperationException("请先登录后启用动态磁贴。");
+                    await LiveTileHelper.EnableAsync();
+                    try
+                    {
+                        await BangumiApi.BgmOAuth.CheckToken();
+                        await LiveTileHelper.RefreshAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        Bangumi.Api.Common.DebugOutput.WriteLine("[LiveTile] INITIAL_REFRESH_FAILED type=" + ex.GetType().Name);
+                        NotificationHelper.Notify("动态磁贴已开启，首次更新失败，将在稍后重试。", NotifyType.Warn);
+                    }
+                }
+                else await LiveTileHelper.DisableAsync();
+            }
+            catch (Exception ex)
+            {
+                NotificationHelper.Notify("动态磁贴设置失败：" + ex.Message, NotifyType.Error);
+            }
+            finally
+            {
+                _dynamicTileChanging = false;
+                OnPropertyChanged(nameof(DynamicTilesEnabled));
+                OnPropertyChanged(nameof(CanChangeDynamicTiles));
+            }
+        }
+
         public bool UserCacheCanDelete
         {
             get => _userCacheCanDelete;
@@ -404,12 +447,12 @@ namespace Bangumi.ViewModels
 
         public async void Load()
         {
-            if (UserCacheSize != "正在计算")
+            if (UserCacheSize != "正在计算" && UserCacheSize != "正在清理")
             {
                 UserCacheCanDelete = false;
                 UserCacheSize = "正在计算";
                 // 获取缓存文件大小
-                UserCacheSize = FileSizeHelper.GetSizeString(BangumiApi.BgmCache.GetFileLength());
+                UserCacheSize = FileSizeHelper.GetSizeString(BangumiApi.BgmCache.GetFileLength() + EchCache.GetPersistedSize());
                 UserCacheCanDelete = true;
             }
             await LoadNsfwPreferenceAsync();
@@ -499,12 +542,26 @@ namespace Bangumi.ViewModels
                 : "已关闭并同步到 Bangumi 账号";
         }
 
-        public void DeleteUserCacheFile()
+        public async void DeleteUserCacheFile()
         {
-            // 删除缓存文件
-            BangumiApi.BgmCache.Delete();
-            UserCacheSize = "无缓存";
             UserCacheCanDelete = false;
+            UserCacheSize = "正在清理";
+            try
+            {
+                await EchCache.ClearAsync();
+                BangumiApi.BgmCache.Delete();
+                UserCacheSize = FileSizeHelper.GetSizeString(BangumiApi.BgmCache.GetFileLength() + EchCache.GetPersistedSize());
+                NotificationHelper.Notify("用户数据与连接缓存已清理。");
+            }
+            catch (Exception ex)
+            {
+                UserCacheSize = "清理失败，请重试";
+                NotificationHelper.Notify("清理缓存失败：" + ex.Message, NotifyType.Error);
+            }
+            finally
+            {
+                UserCacheCanDelete = true;
+            }
         }
 
         /// <summary>

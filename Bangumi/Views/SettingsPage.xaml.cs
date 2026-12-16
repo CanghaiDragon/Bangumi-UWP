@@ -19,6 +19,7 @@ namespace Bangumi.Views
         {
             InitializeComponent();
             ControlsStyleSelector.SelectedIndex = Bangumi.Helper.SettingHelper.ControlsStyle;
+            AcrylicBackgroundToggle.IsOn = Bangumi.Helper.SettingHelper.UseAcrylicBackground;
             _controlsStyleInitialized = true;
         }
 
@@ -36,6 +37,19 @@ namespace Bangumi.Views
             {
                 await ViewModel.SaveShowNsfwSubjectAsync(toggle.IsOn);
             }
+        }
+
+        private async void DynamicTiles_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_controlsStyleInitialized && sender is ToggleSwitch toggle && ViewModel.CanChangeDynamicTiles)
+                await ViewModel.SetDynamicTilesEnabledAsync(toggle.IsOn);
+        }
+
+        private void AcrylicBackgroundToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_controlsStyleInitialized) return;
+            Bangumi.Helper.SettingHelper.UseAcrylicBackground = AcrylicBackgroundToggle.IsOn;
+            (Application.Current as App)?.ApplyAcrylicBackground();
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)

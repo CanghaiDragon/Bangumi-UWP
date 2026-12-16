@@ -20,14 +20,6 @@ namespace Bangumi.Controls.TitleBar
             set => SetValue(TextProperty, value);
         }
 
-        public static readonly DependencyProperty ImageVisibilityProperty = DependencyProperty.Register(
-              nameof(ImageVisibility), typeof(Visibility), typeof(TitleBarEx), new PropertyMetadata(Visibility.Collapsed));
-        public Visibility ImageVisibility
-        {
-            get => (Visibility)GetValue(ImageVisibilityProperty);
-            set => SetValue(ImageVisibilityProperty, value);
-        }
-
         public static readonly DependencyProperty LoadingTextProperty = DependencyProperty.Register(
               nameof(LoadingText), typeof(string), typeof(TitleBarEx), new PropertyMetadata(null));
         public string LoadingText

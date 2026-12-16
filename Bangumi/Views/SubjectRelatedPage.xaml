@@ -3,7 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:common="using:Bangumi.Common" xmlns:viewmodel="using:Bangumi.ViewModels"
     xmlns:data="using:Bangumi.Api.Models" xmlns:appcontrols="using:Bangumi.Controls"
-    Background="{ThemeResource SystemChromeLowColor}">
+    Background="{ThemeResource BangumiPageBackgroundBrush}">
     <Page.Resources>
         <ResourceDictionary>
             <DataTemplate x:Name="CrtTemplate" x:DataType="data:Character">

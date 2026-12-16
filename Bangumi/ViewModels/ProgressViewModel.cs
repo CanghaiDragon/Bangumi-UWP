@@ -76,6 +76,8 @@ namespace Bangumi.ViewModels
                 // 加载新的收视进度
                 var newWatchStatus = new List<WatchProgress>();
                 var newWatching = await BangumiApi.BgmApi.Watching();
+                if (SettingHelper.DynamicTilesEnabled)
+                    _ = LiveTileHelper.RefreshFromProgressAsync(newWatching);
                 var subjectTasks = new List<Task<SubjectLarge>>();
                 var progressTasks = new List<Task<Progress>>();
                 SubjectLarge[] newSubjects = null;

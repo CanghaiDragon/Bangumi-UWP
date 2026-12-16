@@ -291,7 +291,8 @@ namespace Bangumi.ViewModels
                 IsUpdating = true;
                 IsStatusLoading = true;
                 // 若状态修改为看过，且设置启用，则批量修改正片章节状态为看过
-                if (collectionEditContentDialog.CollectionStatus.Value == CollectionStatusType.Collect && SettingHelper.EpsBatch)
+                if (collectionEditContentDialog.CollectionStatus.Value == CollectionStatusType.Collect && SettingHelper.EpsBatch &&
+                    subjectStatus.Status == TaskStatus.RanToCompletion && subjectStatus.Result?.Status?.Id != CollectionStatusType.Collect)
                 {
                     var selectedEps = GroupedEps.SelectMany(g => g.Where(ep => ep.Type == EpisodeType.本篇 && ep.EpStatus == EpStatusType.remove));
                     int epId = selectedEps.LastOrDefault()?.Id ?? 0;

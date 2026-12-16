@@ -5,7 +5,7 @@
       xmlns:appcontrols="using:Bangumi.Controls"
       xmlns:common="using:Bangumi.Common"
       Loaded="Page_Loaded"
-      Background="{ThemeResource SystemChromeLowColor}">
+      Background="{ThemeResource BangumiPageBackgroundBrush}">
     <Page.Resources>
         <FontFamily x:Key="BangumiEmojiFont">ms-appx:///Assets/Fonts/BgmV3_1.ttf#Bgm</FontFamily>
     </Page.Resources>

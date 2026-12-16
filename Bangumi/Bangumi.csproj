@@ -169,6 +169,7 @@
     <Compile Include="Helper\CollectionHelper.cs" />
     <Compile Include="Helper\EncryptionHelper.cs" />
     <Compile Include="Helper\FileSizeHelper.cs" />
+    <Compile Include="Helper\LiveTileHelper.cs" />
     <Compile Include="Helper\NetworkHelper.cs" />
     <Compile Include="Helper\NotificationHelper.cs" />
     <Compile Include="Helper\OAuthHelper.cs" />
