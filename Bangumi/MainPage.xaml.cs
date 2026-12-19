@@ -84,6 +84,9 @@ namespace Bangumi
 
         private MenuFlyout AccountFlyout => (MenuFlyout)Resources["AccountFlyout"];
 
+        private readonly DispatcherTimer _radioTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };
+        private bool _radioChecking;
+        private int _radioGeneration;
         private bool _canGoBack;
         private bool _useTwoPageLayout;
         public bool CanGoBack
@@ -138,6 +141,8 @@ namespace Bangumi
                 if (activePage != null)
                     await activePage.Refresh();
             };
+            _radioTimer.Tick += async (sender, e) => await RefreshRadioCountAsync();
+            Unloaded += (sender, e) => _radioTimer.Stop();
             SearchButton.Click += (sender, e) => NavigateToSidePage(typeof(SearchPage));
             SettingButton.Click += (sender, e) => NavigateToSidePage(typeof(SettingsPage));
 
@@ -195,6 +200,7 @@ namespace Bangumi
 
         private void Page_Loaded(object sender, RoutedEventArgs e)
         {
+            _radioTimer.Start();
             ContentFrame.BackStack.Clear();
             UpdateBackButtonStatus();
         }
@@ -211,6 +217,7 @@ namespace Bangumi
                 NavigateToPage(typeof(CalendarPage), null, new SuppressNavigationTransitionInfo());
             }
             await UpdateAvatar();
+            await RefreshRadioCountAsync();
         }
 
         /// <summary>
@@ -390,12 +397,16 @@ namespace Bangumi
                 CloseButtonText = "取消",
                 DefaultButton = ContentDialogButton.Close
             };
+            Bangumi.Views.TimelineDialogStyle.Apply(dialog);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
             try { await LiveTileHelper.DisableAsync(); }
             catch (Exception ex) { Bangumi.Api.Common.DebugOutput.WriteLine("[LiveTile] LOGOUT_CLEANUP_FAILED type=" + ex.GetType().Name); }
             if (BangumiApi.BgmOAuth.IsLogin) BangumiApi.BgmOAuth.DeleteUserFiles();
+            ++_radioGeneration;
             await BangumiWebSession.Current.ClearAsync();
+            RadioUnreadDot.Visibility = Visibility.Collapsed;
+            ToolTipService.SetToolTip(RadioButton, "电波提醒");
             NavigateToPage(typeof(CalendarPage), null, new SuppressNavigationTransitionInfo());
             await UpdateAvatar();
         }
@@ -444,7 +455,48 @@ namespace Bangumi
                 return;
             }
             NavigateToPage(typeof(ProgressPage), null, new SuppressNavigationTransitionInfo());
+            ++_radioGeneration;
             await UpdateAvatar();
+            await RefreshRadioCountAsync();
+        }
+
+        private async void RadioButton_Click(object sender, RoutedEventArgs e)
+        {
+            await BangumiWebSession.Current.LoadAsync();
+            if (!BangumiWebSession.Current.IsLoggedIn)
+            {
+                await ShowLoginDialogAsync();
+                await BangumiWebSession.Current.LoadAsync();
+                if (!BangumiWebSession.Current.IsLoggedIn) return;
+            }
+            NavigateToSidePage(typeof(RadioNotificationsPage));
+        }
+
+        internal async Task RefreshRadioCountAsync()
+        {
+            if (_radioChecking) return;
+            _radioChecking = true;
+            var generation = _radioGeneration;
+            try
+            {
+                await BangumiWebSession.Current.LoadAsync();
+                if (!BangumiWebSession.Current.IsLoggedIn)
+                {
+                    RadioUnreadDot.Visibility = Visibility.Collapsed;
+                    return;
+                }
+                var meta = await RadioNotificationService.GetMetaAsync();
+                if (generation == _radioGeneration)
+                {
+                    RadioUnreadDot.Visibility = meta.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                    ToolTipService.SetToolTip(RadioButton, meta.Count > 0 ? $"电波提醒（{meta.Count} 条未读）" : "电波提醒");
+                }
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine("[Radio] COUNT_FAILED type=" + ex.GetType().Name);
+            }
+            finally { _radioChecking = false; }
         }
 
         public void ResetFrameBackStack()

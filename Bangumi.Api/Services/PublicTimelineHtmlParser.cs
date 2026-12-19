@@ -1,4 +1,4 @@
-﻿using Bangumi.Api.Models;
+using Bangumi.Api.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -70,17 +70,73 @@ namespace Bangumi.Api.Services
 
                 var info = ExtractElementByClass(row, "info") ??
                            ExtractElementByClass(row, "info_full") ?? string.Empty;
-                var parts = GetDirectParts(GetInnerMarkup(info));
-                var userLinks = parts.Anchors.Where(anchor =>
+                var infoMarkup = GetInnerMarkup(info);
+                var infoText = StripMarkup(infoMarkup);
+                var parts = GetDirectParts(infoMarkup);
+                var infoAnchors = GetAnchorElements(infoMarkup);
+                var userLinks = infoAnchors.Where(anchor =>
                     HasClass(anchor, "l") && !HasClass(anchor, "rr")).ToList();
                 var userLinkIndex = userLinks.FindIndex(anchor => (GetAttribute(anchor, "href") ?? string.Empty).Contains("/group/"));
-                var userLink = userLinkIndex == 0 && userLinks.Count > 1 ? userLinks[1] : userLinks.FirstOrDefault();
+                var authorUserLink = userLinkIndex == 0 && userLinks.Count > 1 ? userLinks[1] : userLinks.FirstOrDefault();
+                var userLink = isSelfTimeline ? null : authorUserLink;
                 var userName = StripMarkup(GetInnerMarkup(userLink));
                 var userUrl = GetAttribute(userLink, "href");
+                var authorUserId = GetBangumiUserIdFromUrl(GetAttribute(authorUserLink, "href"));
                 var action = parts.Text.Count > 0 ? parts.Text[0] : string.Empty;
                 var supplemental = parts.Text.Count > 1 ? parts.Text[1] : string.Empty;
                 if (supplemental == "、")
                     supplemental = parts.Text.LastOrDefault(text => text != "、") ?? string.Empty;
+
+                var isFriendAddition = IsFriendAdditionActivity(action, supplemental) ||
+                    IsFriendAdditionActivity(infoText, string.Empty);
+                var authorIdForFriendDetection = authorUserId;
+                if (isSelfTimeline && isFriendAddition)
+                {
+                    // Personal timelines hide the activity author. If the row contains only
+                    // one distinct user link, it is the friend being added, not the author.
+                    var linkedUserIds = infoAnchors
+                        .Select(anchor => GetBangumiUserIdFromUrl(GetAttribute(anchor, "href")))
+                        .Where(userId => !string.IsNullOrWhiteSpace(userId))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                    if (linkedUserIds.Count == 1) authorIdForFriendDetection = string.Empty;
+                }
+
+                var friendUserLink = isFriendAddition
+                    ? FindFriendUserLink(infoMarkup, infoAnchors, authorIdForFriendDetection)
+                    : null;
+                var friendLinkMatchedSentence = friendUserLink != null &&
+                    IsFriendTargetAnchorPosition(infoMarkup, friendUserLink);
+                var friendUserInnerMarkup = GetInnerMarkup(friendUserLink);
+                var friendUserName = StripTimelineContent(friendUserInnerMarkup);
+                var friendUserNameSource = "anchor";
+                if (string.IsNullOrWhiteSpace(friendUserName))
+                {
+                    friendUserName = ExtractFriendUserNameFromInfoText(infoText);
+                    friendUserNameSource = string.IsNullOrWhiteSpace(friendUserName) ? "empty" : "info_text";
+                }
+                var friendUserUrl = NormalizeSiteUrl(GetAttribute(friendUserLink, "href"));
+                var friendUserId = GetBangumiUserIdFromUrl(friendUserUrl);
+                if (string.IsNullOrWhiteSpace(friendUserId)) friendUserUrl = string.Empty;
+#if BANGUMI_DEBUG_OUTPUT
+                if (infoText.IndexOf("好友", StringComparison.Ordinal) >= 0 ||
+                    action.IndexOf("好友", StringComparison.Ordinal) >= 0 ||
+                    supplemental.IndexOf("好友", StringComparison.Ordinal) >= 0)
+                {
+                    var friendImageAlts = Regex.Matches(friendUserInnerMarkup, @"<img\b[^>]*>", RegexOptions.IgnoreCase)
+                        .Cast<Match>()
+                        .Select(image => GetAttribute(image.Value, "alt"))
+                        .Where(alt => !string.IsNullOrWhiteSpace(alt))
+                        .Take(4);
+                    var friendInnerTags = Regex.Matches(friendUserInnerMarkup, @"</?\s*(?<tag>[a-z0-9]+)\b", RegexOptions.IgnoreCase)
+                        .Cast<Match>()
+                        .Select(tag => tag.Groups["tag"].Value.ToLowerInvariant())
+                        .Distinct()
+                        .Take(8);
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Timeline.FriendParse] page={page} personal={isSelfTimeline} row={rowId} direct_anchors={parts.Anchors.Count} info_anchors={infoAnchors.Count} user_anchors={userLinks.Count} author_id_present={!string.IsNullOrWhiteSpace(authorUserId)} friend_action={isFriendAddition} target_found={friendUserLink != null} target_in_sentence={friendLinkMatchedSentence} target_id_present={!string.IsNullOrWhiteSpace(friendUserId)} url_valid={!string.IsNullOrWhiteSpace(friendUserUrl)} inner_chars={friendUserInnerMarkup.Length} plain_chars={StripMarkup(friendUserInnerMarkup).Length} name_chars={friendUserName.Length} name_source={friendUserNameSource} inner_tags={string.Join(",", friendInnerTags)} image_alts={string.Join("|", friendImageAlts)}");
+                }
+#endif
 
                 var itemNames = new List<string>();
                 foreach (var anchor in parts.Anchors)
@@ -88,8 +144,11 @@ namespace Bangumi.Api.Services
                     var href = GetAttribute(anchor, "href");
                     var text = StripMarkup(GetInnerMarkup(anchor));
                     if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(href)) continue;
-                    if (string.Equals(href, userUrl, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (HasClass(anchor, "l") && userLinks.Count > 0 && userLinks.IndexOf(anchor) == 0) continue;
+                    var subjectIdLabel = Regex.Match(href, @"/subject/(?<id>\d+)", RegexOptions.IgnoreCase);
+                    if (subjectIdLabel.Success && IsSubjectIdOnlyName(text, subjectIdLabel.Groups["id"].Value)) continue;
+                    if (string.Equals(anchor, authorUserLink, StringComparison.Ordinal)) continue;
+                    if (!string.IsNullOrWhiteSpace(friendUserId) &&
+                        string.Equals(GetBangumiUserIdFromUrl(href), friendUserId, StringComparison.OrdinalIgnoreCase)) continue;
                     itemNames.Add(text);
                 }
 
@@ -124,7 +183,9 @@ namespace Bangumi.Api.Services
                 var cardTitle = ExtractElementByClass(card, "title") ?? card;
                 var cardTitleLink = Regex.Match(cardTitle,
                     @"<a\b[^>]*>[\s\S]*?</a\s*>", RegexOptions.IgnoreCase);
-                var hasEpisodeReference = itemNames.Any(name => name.IndexOf("ep.", StringComparison.OrdinalIgnoreCase) >= 0);
+                var episodeText = itemNames.FirstOrDefault(name =>
+                    Regex.IsMatch(name ?? string.Empty, @"^\s*ep\.\s*\d+", RegexOptions.IgnoreCase)) ?? string.Empty;
+                var hasEpisodeReference = !string.IsNullOrWhiteSpace(episodeText);
                 var subjectText = hasEpisodeReference
                     ? StripMarkup(GetInnerMarkup(cardTitleLink.Success ? cardTitleLink.Value : string.Empty))
                     : string.Empty;
@@ -186,14 +247,6 @@ namespace Bangumi.Api.Services
                     if (string.IsNullOrWhiteSpace(reaction.MainId)) reaction.MainId = likeMainId;
                     reaction.RelatedId = likeRelatedId;
                 }
-                var coverUrl = GetFirstImageUrl(card);
-                if (string.IsNullOrEmpty(coverUrl))
-                    coverUrl = GetFirstImageUrl(ExtractElementByClass(row, "imgs") ?? string.Empty);
-                if (string.IsNullOrEmpty(coverUrl))
-                    coverUrl = GetFirstImageWithClass(row, "rr");
-                if (string.IsNullOrEmpty(coverUrl))
-                    coverUrl = GetFirstImageUrl(ExtractElementByClass(row, "rr") ?? string.Empty);
-
                 var avatarElement = Regex.Match(row,
                     @"<[^>]*\bclass\s*=\s*['""][^'""]*\bavatarNeue\b[^'""]*['""][^>]*>", RegexOptions.IgnoreCase);
                 var avatarStyle = GetAttribute(avatarElement.Value, "style");
@@ -218,6 +271,7 @@ namespace Bangumi.Api.Services
                 if (dateMeta.Contains("api")) time += " · api";
                 time = time.Replace("小时", "时").Replace("分钟", "分");
                 var comment = StripTimelineContent(ExtractElementByClass(row, "comment") ?? string.Empty);
+                var rating = ExtractTimelineRating(row);
                 var replyContent = StripTimelineContent(ExtractElementByClass(row, "status") ?? string.Empty);
                 if (string.Equals(comment, replyContent, StringComparison.Ordinal)) replyContent = string.Empty;
                 var replyAnchor = ExtractElementByClass(row, "tml_comment") ?? string.Empty;
@@ -264,8 +318,11 @@ namespace Bangumi.Api.Services
                     ShowDateHeader = !string.IsNullOrEmpty(date) && !string.Equals(previousDate, date, StringComparison.Ordinal),
                     UserName = userName,
                     UserUrl = NormalizeSiteUrl(userUrl),
+                    FriendUserName = friendUserName,
+                    FriendUserUrl = friendUserUrl,
                     AvatarUrl = NormalizeImageUrl(avatarUrl),
                     ActivityText = action,
+                    EpisodeText = episodeText,
                     ItemsText = subjects.Count > 0 || targets.Count > 0 ? string.Empty : string.Join("、", itemNames.Distinct()),
                     Subjects = subjects,
                     Targets = targets,
@@ -273,7 +330,10 @@ namespace Bangumi.Api.Services
                     SubjectText = subjectText,
                     SubjectUrl = NormalizeSiteUrl(subjectUrl),
                     SubjectId = subjectIdMatch.Success ? subjectIdMatch.Groups["id"].Value : string.Empty,
-                    ShowSubjectCard = hasEpisodeReference && subjectIdMatch.Success,
+                    // Episode entries expose the subject's named link in Subjects.
+                    // Avoid rendering the legacy text-only subject card as a second style.
+                    ShowSubjectCard = false,
+                    Rating = rating,
                     Comment = comment,
                     ReplyContent = replyContent,
                     ReplyCount = replyCount,
@@ -284,14 +344,55 @@ namespace Bangumi.Api.Services
                     CanLike = canLike,
                     ShowAvatar = !isSelfTimeline,
                     Reactions = rowReactions,
-                    TimeText = time,
-                    CoverUrl = NormalizeImageUrl(coverUrl)
+                    TimeText = time
                 });
                 if (!string.IsNullOrEmpty(date)) previousDate = date;
             }
 
             reactionDiagnostics = BuildReactionDiagnostics(likesParse, rowsWithLikeGrid, rowsMatchedToReactions);
             return entries;
+        }
+
+        private static bool IsFriendAdditionActivity(string action, string supplemental)
+        {
+            var text = (action ?? string.Empty) + " " + (supplemental ?? string.Empty);
+            return text.IndexOf("好友", StringComparison.Ordinal) >= 0 &&
+                (text.IndexOf("加为", StringComparison.Ordinal) >= 0 ||
+                 text.IndexOf("添加", StringComparison.Ordinal) >= 0 ||
+                 text.IndexOf("加入", StringComparison.Ordinal) >= 0 ||
+                 text.IndexOf("成为", StringComparison.Ordinal) >= 0);
+        }
+
+        private static string FindFriendUserLink(string infoMarkup, IEnumerable<string> anchors, string authorUserId)
+        {
+            var userLinks = anchors.Where(anchor =>
+                    !string.IsNullOrWhiteSpace(GetBangumiUserIdFromUrl(GetAttribute(anchor, "href"))))
+                .ToList();
+            var linkInActivity = userLinks.FirstOrDefault(anchor => IsFriendTargetAnchorPosition(infoMarkup, anchor));
+            if (!string.IsNullOrWhiteSpace(linkInActivity)) return linkInActivity;
+            return userLinks.FirstOrDefault(anchor =>
+            {
+                var userId = GetBangumiUserIdFromUrl(GetAttribute(anchor, "href"));
+                return !string.Equals(userId, authorUserId, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        private static bool IsFriendTargetAnchorPosition(string infoMarkup, string anchor)
+        {
+            if (string.IsNullOrWhiteSpace(infoMarkup) || string.IsNullOrWhiteSpace(anchor)) return false;
+            var anchorIndex = infoMarkup.IndexOf(anchor, StringComparison.Ordinal);
+            if (anchorIndex < 0) return false;
+            var textBefore = StripMarkup(infoMarkup.Substring(0, anchorIndex));
+            var textAfter = StripMarkup(infoMarkup.Substring(anchorIndex + anchor.Length));
+            return Regex.IsMatch(textBefore, @"将\s*$") &&
+                Regex.IsMatch(textAfter, @"^(?:加为|添加|加入|成为)(?:了)?好友");
+        }
+
+        private static string ExtractFriendUserNameFromInfoText(string infoText)
+        {
+            var match = Regex.Match(infoText ?? string.Empty,
+                @"^\s*将\s*(?<name>.+?)\s*(?:加为|添加|加入|成为)(?:了)?好友\s*[。.!！]?\s*$");
+            return match.Success ? match.Groups["name"].Value.Trim() : string.Empty;
         }
 
         private static void AddTimelineTarget(List<PublicTimelineTarget> targets, HashSet<string> keys, string url, string name)
@@ -313,13 +414,85 @@ namespace Bangumi.Api.Services
             var match = Regex.Match(url ?? string.Empty, @"/subject/(?<id>\d+)", RegexOptions.IgnoreCase);
             if (!match.Success) return;
             var id = match.Groups["id"].Value;
-            if (!subjectIds.Add(id)) return;
+            var existing = subjects.FirstOrDefault(subject => string.Equals(subject.Id, id, StringComparison.Ordinal));
+            if (existing != null)
+            {
+                if (IsSubjectIdOnlyName(existing.Name, id) && !IsSubjectIdOnlyName(name, id))
+                    existing.Name = name;
+                return;
+            }
+            if (IsSubjectIdOnlyName(name, id) || !subjectIds.Add(id)) return;
             subjects.Add(new PublicTimelineSubject
             {
                 Id = id,
-                Name = string.IsNullOrWhiteSpace(name) ? id : name,
+                Name = name,
                 Url = NormalizeSiteUrl(url)
             });
+        }
+
+        private static bool IsSubjectIdOnlyName(string name, string id)
+        {
+            return string.IsNullOrWhiteSpace(name) ||
+                string.Equals(name.Trim(), id, StringComparison.Ordinal);
+        }
+
+        public static TimelineStatusDetail ParseTimelineStatus(string html, Uri uri)
+        {
+            var header = ExtractElementByClass(html, "statusHeader");
+            if (string.IsNullOrWhiteSpace(header))
+                throw new InvalidOperationException("无法读取这条吐槽，页面可能已删除或需要登录。");
+            var author = Regex.Match(header, @"<h3\b[^>]*>[\s\S]*?<a\b[^>]*>[\s\S]*?</a\s*>", RegexOptions.IgnoreCase);
+            var authorLink = Regex.Match(author.Value, @"<a\b[^>]*>[\s\S]*?</a\s*>", RegexOptions.IgnoreCase).Value;
+            var authorUrl = NormalizeSiteUrl(GetAttribute(authorLink, "href"));
+            if (string.IsNullOrWhiteSpace(GetBangumiUserIdFromUrl(authorUrl)))
+            {
+                var path = Regex.Match(uri.AbsolutePath, @"^/user/(?<user>[^/]+)/timeline/status/(?<id>[0-9]+)", RegexOptions.IgnoreCase);
+                authorUrl = "https://bgm.tv/user/" + path.Groups["user"].Value;
+            }
+            var statusContent = ExtractElementByClass(html, "statusContent") ?? string.Empty;
+            var text = ExtractElementByClass(statusContent, "p", "text") ??
+                       ExtractElementByClass(ExtractElementByClass(html, "sub_info") ?? string.Empty, "comment") ?? string.Empty;
+            var date = ExtractElementByClass(html, "p", "date") ?? string.Empty;
+            var id = Regex.Match(uri.AbsolutePath, @"/status/(?<id>[0-9]+)", RegexOptions.IgnoreCase).Groups["id"].Value;
+            var image = Regex.Match(header, @"<img\b[^>]*\bclass\s*=\s*['""][^'""]*\bavatar\b[^'""]*['""][^>]*>", RegexOptions.IgnoreCase);
+            if (!image.Success) image = Regex.Match(html, @"<img\b[^>]*\bclass\s*=\s*['""][^'""]*\bavatar\b[^'""]*['""][^>]*>", RegexOptions.IgnoreCase);
+            var entry = new PublicTimelineEntry
+            {
+                TimelineId = id,
+                ReplyUrl = uri.GetLeftPart(UriPartial.Path),
+                UserName = StripMarkup(GetInnerMarkup(authorLink)),
+                UserUrl = authorUrl,
+                AvatarUrl = NormalizeImageUrl(GetAttribute(image.Value, "src")),
+                Comment = StripTimelineContent(text),
+                TimeText = StripMarkup(date),
+                CanReply = !string.IsNullOrWhiteSpace(ParseFormHash(html))
+            };
+            var likeGrid = ExtractElementByClass(statusContent, "likes_grid") ?? string.Empty;
+            var dropdown = ExtractElementByClass(statusContent, "like_dropdown") ?? string.Empty;
+            var related = Regex.Replace(GetAttribute(Regex.Match(likeGrid, @"<[^>]+>").Value, "id"), "^likes_grid_", string.Empty, RegexOptions.IgnoreCase);
+            if (string.IsNullOrWhiteSpace(related)) related = GetAttribute(dropdown, "data-like-related-id");
+            var main = GetAttribute(dropdown, "data-like-main-id");
+            var typeText = GetAttribute(dropdown, "data-like-type");
+            var reactions = ParseTimelineLikes(html);
+            if (!string.IsNullOrWhiteSpace(related) && reactions.ByLookupId.TryGetValue(related, out var matched))
+                entry.Reactions = matched;
+            if (string.IsNullOrWhiteSpace(main) && entry.Reactions.Count > 0) main = entry.Reactions[0].MainId;
+            if (string.IsNullOrWhiteSpace(main) && (!string.IsNullOrEmpty(likeGrid) || !string.IsNullOrEmpty(dropdown))) main = id;
+            entry.LikeMainId = main;
+            entry.LikeRelatedId = related;
+            entry.LikeType = typeText == "50" ? 50 : 40;
+            entry.CanLike = (string.IsNullOrEmpty(typeText) || typeText == "40" || typeText == "50") &&
+                long.TryParse(main, out var mainNumber) && mainNumber > 0 && long.TryParse(related, out var relatedNumber) && relatedNumber > 0 &&
+                (!string.IsNullOrEmpty(likeGrid) || !string.IsNullOrEmpty(dropdown));
+            foreach (var reaction in entry.Reactions)
+            {
+                if (string.IsNullOrWhiteSpace(reaction.MainId)) reaction.MainId = main;
+                reaction.RelatedId = related;
+                reaction.LikeType = entry.LikeType;
+                reaction.CanInteract = entry.CanLike;
+            }
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.Status.Reaction] source=status grid={!string.IsNullOrEmpty(likeGrid)} dropdown={!string.IsNullOrEmpty(dropdown)} main_valid={long.TryParse(main, out _)} related_valid={long.TryParse(related, out _)} count={entry.Reactions.Count} can_like={entry.CanLike} {BuildReactionDiagnostics(reactions, 0, 0)}");
+            return new TimelineStatusDetail { Entry = entry, Replies = ParseTimelineReplies(html) };
         }
 
         public static List<PublicTimelineReply> ParseTimelineReplies(string html)
@@ -418,6 +591,13 @@ namespace Bangumi.Api.Services
                 }
             }
             return parsed.ByLookupId;
+        }
+
+        public static string GetReactionParseDiagnostics(string html)
+        {
+            var parsed = ParseTimelineLikes(html);
+            return BuildReactionDiagnostics(parsed, CountClassElements(html, "likes_grid"), 0) +
+                " markers=" + Regex.Matches(html ?? string.Empty, @"data_likes_list\s*=\s*", RegexOptions.IgnoreCase).Count;
         }
 
         private static int CountClassElements(string html, string className)
@@ -554,6 +734,10 @@ namespace Bangumi.Api.Services
             switch (value)
             {
                 case "0": return 67;
+                case "79": return 63;
+                case "62": return 46;
+                case "141": return 125;
+                case "85": return 69;
                 case "104": return 88;
                 case "54": return 38;
                 case "140": return 124;
@@ -570,6 +754,10 @@ namespace Bangumi.Api.Services
             switch (index)
             {
                 case 67: return "\uE043";
+                case 63: return "\uE03F";
+                case 46: return "\uE02E";
+                case 125: return "\uE07D";
+                case 69: return "\uE045";
                 case 88: return "\uE058";
                 case 38: return "\uE026";
                 case 124: return "\uE07C";
@@ -635,6 +823,17 @@ namespace Bangumi.Api.Services
                 if (!VoidTags.Contains(name) && !token.Value.EndsWith("/>", StringComparison.Ordinal)) depth++;
             }
             return result;
+        }
+
+        private static List<string> GetAnchorElements(string html)
+        {
+            var anchors = new List<string>();
+            foreach (Match match in Regex.Matches(html ?? string.Empty, @"<a\b[^>]*>", RegexOptions.IgnoreCase))
+            {
+                var anchor = ExtractElementAt(html, match.Index, "a");
+                if (!string.IsNullOrWhiteSpace(anchor)) anchors.Add(anchor);
+            }
+            return anchors;
         }
 
         private static bool HasClass(string element, string className)
@@ -724,17 +923,6 @@ namespace Bangumi.Api.Services
             return string.IsNullOrWhiteSpace(src) ? GetAttribute(match.Value, "data-src") : src;
         }
 
-        private static string GetFirstImageWithClass(string html, string className)
-        {
-            foreach (Match match in Regex.Matches(html ?? string.Empty, "<img\\b[^>]*>", RegexOptions.IgnoreCase))
-            {
-                if (!HasClass(match.Value, className)) continue;
-                var src = GetAttribute(match.Value, "src");
-                return string.IsNullOrWhiteSpace(src) ? GetAttribute(match.Value, "data-src") : src;
-            }
-            return string.Empty;
-        }
-
         private static string StripTimelineContent(string html)
         {
             var withCodes = Regex.Replace(html ?? string.Empty, @"<img\b[^>]*>", match =>
@@ -743,6 +931,17 @@ namespace Bangumi.Api.Services
                 return Regex.IsMatch(alt, @"^\(bgm\d{1,3}\)$", RegexOptions.IgnoreCase) ? alt : string.Empty;
             }, RegexOptions.IgnoreCase);
             return StripMarkup(withCodes);
+        }
+
+        private static int? ExtractTimelineRating(string row)
+        {
+            var collectionInfo = ExtractElementByClass(row, "collectInfo") ?? string.Empty;
+            var starElement = ExtractElementByClass(collectionInfo, "starlight") ?? string.Empty;
+            var ratingMatch = Regex.Match(GetAttribute(starElement, "class"),
+                @"(?:^|\s)stars(?<rating>10|[1-9])(?:\s|$)", RegexOptions.IgnoreCase);
+            return ratingMatch.Success && int.TryParse(ratingMatch.Groups["rating"].Value, out var rating)
+                ? rating
+                : (int?)null;
         }
 
         private static string StripMarkup(string html)

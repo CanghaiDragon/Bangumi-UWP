@@ -61,7 +61,9 @@ namespace Bangumi.Helper
             {
                 if (LocalSettings.Values[nameof(ControlsStyle)] is int value && value >= 0 && value <= 2)
                     return value;
-                return UseModernControls ? 1 : 0;
+                if (LocalSettings.Values[nameof(UseModernControls)] is bool legacyModernSetting)
+                    return legacyModernSetting ? 1 : 0;
+                return 1;
             }
             set => LocalSettings.Values[nameof(ControlsStyle)] = value >= 0 && value <= 2 ? value : 0;
         }

@@ -1,5 +1,6 @@
 using Bangumi.Api;
 using Bangumi.Helper;
+using Bangumi.Networking;
 using Bangumi.ViewModels;
 using System;
 using System.Threading.Tasks;
@@ -12,14 +13,18 @@ namespace Bangumi.Views
 {
     public sealed partial class TimeMachinePage : Page, IPageStatus
     {
+        private Bangumi.Controls.PageShareBar PageShare;
         public TimeMachineViewModel ViewModel { get; } = new TimeMachineViewModel();
         private bool _initialized;
         private string _requestedUserId;
+        private int _relationshipGeneration;
+        private bool _addingFriend;
         public bool IsLoading => ViewModel.IsLoading;
 
         public TimeMachinePage()
         {
             InitializeComponent();
+            PageShare = new Bangumi.Controls.PageShareBar(PageShareCommandBar);
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -29,7 +34,11 @@ namespace Bangumi.Views
             {
                 _requestedUserId = requestedUserId;
                 _initialized = false;
+                _relationshipGeneration++;
+                RelationshipText.Text = string.Empty;
+                AddFriendButton.Visibility = Visibility.Collapsed;
                 ViewModel.ResetForNewUser();
+                PageShare.SetTarget(null, null, null, "用户");
             }
             base.OnNavigatedTo(e);
             if (IsLoaded)
@@ -53,15 +62,119 @@ namespace Bangumi.Views
             var requestedUserId = _requestedUserId;
             await ViewModel.InitializeAsync(_requestedUserId);
             if (!string.Equals(requestedUserId, _requestedUserId, StringComparison.Ordinal)) return;
+            UpdateShareTarget();
             LoadIntroductionMarkup();
+            await RefreshRelationshipAsync();
             MainPage.RootPage.PageStatusChanged();
         }
 
         public async Task Refresh()
         {
-            await ViewModel.InitializeAsync(_requestedUserId);
+            var requestedUserId = _requestedUserId;
+            await ViewModel.InitializeAsync(requestedUserId);
+            if (!string.Equals(requestedUserId, _requestedUserId, StringComparison.Ordinal)) return;
+            UpdateShareTarget();
             LoadIntroductionMarkup();
+            await RefreshRelationshipAsync();
             MainPage.RootPage.PageStatusChanged();
+        }
+
+        private async Task RefreshRelationshipAsync()
+        {
+            var generation = ++_relationshipGeneration;
+            var target = ViewModel.User;
+            AddFriendButton.Visibility = Visibility.Collapsed;
+            AddFriendButton.IsEnabled = true;
+            if (target == null || target.Id <= 0)
+            {
+                RelationshipText.Text = "无法确定用户关系";
+                return;
+            }
+            if (ViewModel.IsOwnProfile)
+            {
+                RelationshipText.Text = "这是我自己";
+                return;
+            }
+            RelationshipText.Text = "正在查询用户关系…";
+            try
+            {
+                await BangumiWebSession.Current.LoadAsync();
+                if (!BangumiWebSession.Current.IsLoggedIn)
+                    throw new InvalidOperationException("需要网站登录");
+                var friends = await RadioNotificationService.GetCurrentFriendIdsAsync();
+                if (generation != _relationshipGeneration || ViewModel.User?.Id != target.Id) return;
+                if (friends.Contains(target.Id.ToString()) ||
+                    (!string.IsNullOrWhiteSpace(target.UserName) && friends.Contains(target.UserName)))
+                    RelationshipText.Text = "是我的好友";
+                else
+                {
+                    RelationshipText.Text = "不是我的好友";
+                    AddFriendButton.Visibility = Visibility.Visible;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (generation != _relationshipGeneration || ViewModel.User?.Id != target.Id) return;
+                RelationshipText.Text = "用户关系暂不可用";
+                Bangumi.Api.Common.DebugOutput.WriteLine("[TimeMachine.Relationship] LOAD_FAILED type=" + ex.GetType().Name);
+            }
+        }
+
+        private async void AddFriendButton_Click(object sender, RoutedEventArgs e)
+        {
+            var target = ViewModel.User;
+            if (_addingFriend || target == null || target.Id <= 0 || ViewModel.IsOwnProfile) return;
+            var generation = _relationshipGeneration;
+            _addingFriend = true;
+            AddFriendButton.IsEnabled = false;
+            try
+            {
+                var dialog = new ContentDialog
+                {
+                    Title = "添加好友",
+                    Content = "确定向 " + (target.NickName ?? target.UserName) + " 发送好友申请吗？",
+                    PrimaryButtonText = "发送",
+                    CloseButtonText = "取消",
+                    DefaultButton = ContentDialogButton.Close
+                };
+                TimelineDialogStyle.Apply(dialog);
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary || generation != _relationshipGeneration || ViewModel.User?.Id != target.Id) return;
+                var friends = await RadioNotificationService.GetCurrentFriendIdsAsync();
+                if (generation != _relationshipGeneration || ViewModel.User?.Id != target.Id) return;
+                if (friends.Contains(target.Id.ToString()) ||
+                    (!string.IsNullOrWhiteSpace(target.UserName) && friends.Contains(target.UserName)))
+                {
+                    RelationshipText.Text = "是我的好友";
+                    AddFriendButton.Visibility = Visibility.Collapsed;
+                    return;
+                }
+                await RadioNotificationService.ConnectUserAsync(target.UserName);
+                if (generation != _relationshipGeneration || ViewModel.User?.Id != target.Id) return;
+                RelationshipText.Text = "已发送好友申请";
+                AddFriendButton.Visibility = Visibility.Collapsed;
+            }
+            catch (Exception ex)
+            {
+                if (generation == _relationshipGeneration && ViewModel.User?.Id == target.Id)
+                    NotificationHelper.Notify("添加好友失败：" + ex.Message, Bangumi.Controls.NotifyType.Error);
+            }
+            finally
+            {
+                _addingFriend = false;
+                if (generation == _relationshipGeneration) AddFriendButton.IsEnabled = true;
+            }
+        }
+
+        private void UpdateShareTarget()
+        {
+            var username = ViewModel.User?.UserName;
+            if (string.IsNullOrWhiteSpace(username))
+            {
+                PageShare.SetTarget(null, null, null, "用户");
+                return;
+            }
+            PageShare.SetTarget("https://bgm.tv/user/" + Uri.EscapeDataString(username), username,
+                ViewModel.UserTitle, "用户");
         }
 
         private void LoadIntroductionMarkup()

@@ -59,7 +59,7 @@ namespace Bangumi.Networking
         {
             get
             {
-#if BANGUMI_ECH_X64
+#if BANGUMI_ECH_SUPPORTED
                 return SettingHelper.UseEchForBangumiNetwork;
 #else
                 return false;
@@ -71,7 +71,7 @@ namespace Bangumi.Networking
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
             request.Mode = IsEchEnabled ? NetworkTransportMode.Ech : NetworkTransportMode.System;
-#if BANGUMI_ECH_X64
+#if BANGUMI_ECH_SUPPORTED
             if (request.Mode == NetworkTransportMode.Ech)
                 return new EchNetworkTransport().SendAsync(request, cancellationToken);
 #endif
@@ -105,7 +105,7 @@ namespace Bangumi.Networking
 
         public static async Task ClearAsync()
         {
-#if BANGUMI_ECH_X64
+#if BANGUMI_ECH_SUPPORTED
             await new Bangumi.Network.Native.EchHttpClient().ClearCacheAsync();
 #else
             foreach (var name in FileNames)
@@ -437,8 +437,8 @@ namespace Bangumi.Networking
 
     }
 
-#if BANGUMI_ECH_X64
-    /// <summary>Thin x64 native ECH transport facade.</summary>
+#if BANGUMI_ECH_SUPPORTED
+    /// <summary>Native ECH transport facade for supported architectures.</summary>
     public sealed class EchNetworkTransport : INetworkTransport
     {
         private static readonly SemaphoreSlim ApiRequestSlots = new SemaphoreSlim(2, 2);

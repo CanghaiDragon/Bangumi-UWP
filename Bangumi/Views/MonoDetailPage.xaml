@@ -39,7 +39,8 @@
             </Grid>
         </DataTemplate>
     </Page.Resources>
-    <ScrollViewer>
+    <Grid>
+    <ScrollViewer Margin="0,0,0,48">
         <StackPanel Padding="20" Spacing="14">
             <StackPanel Orientation="Horizontal" Spacing="10">
                 <TextBlock x:Name="PageTitle" Text="人物" FontSize="24"/>
@@ -76,4 +77,6 @@
             <Button x:Name="MoreCommentsButton" Content="更多吐槽" Click="MoreComments_Click" HorizontalAlignment="Left" Visibility="Collapsed"/>
         </StackPanel>
     </ScrollViewer>
+    <CommandBar x:Name="PageShareCommandBar" VerticalAlignment="Bottom" RequestedTheme="Dark" DefaultLabelPosition="Right" Background="{ThemeResource SystemControlAltMediumLowAcrylicElementMediumBrush}" />
+    </Grid>
 </Page>

@@ -27,20 +27,27 @@ namespace Bangumi.Controls
 
         private static void OnTextChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
         {
-            if (!(sender is TextBlock block)) return;
             var text = args.NewValue as string ?? string.Empty;
-            block.Inlines.Clear();
+            if (sender is TextBlock block)
+                SetEmojiInlines(block.Inlines, text);
+            else if (sender is Hyperlink hyperlink)
+                SetEmojiInlines(hyperlink.Inlines, text);
+        }
+
+        private static void SetEmojiInlines(InlineCollection inlines, string text)
+        {
+            inlines.Clear();
             var position = 0;
             foreach (Match match in EmojiCode.Matches(text))
             {
                 if (!int.TryParse(match.Groups["id"].Value, out var id)) continue;
                 var glyph = GlyphForId(id);
                 if (glyph == null) continue;
-                if (match.Index > position) block.Inlines.Add(new Run { Text = text.Substring(position, match.Index - position) });
-                block.Inlines.Add(new Run { Text = glyph, FontFamily = EmojiFont });
+                if (match.Index > position) inlines.Add(new Run { Text = text.Substring(position, match.Index - position) });
+                inlines.Add(new Run { Text = glyph, FontFamily = EmojiFont });
                 position = match.Index + match.Length;
             }
-            if (position < text.Length) block.Inlines.Add(new Run { Text = text.Substring(position) });
+            if (position < text.Length) inlines.Add(new Run { Text = text.Substring(position) });
         }
 
         public static Button CreatePicker(TextBox input)

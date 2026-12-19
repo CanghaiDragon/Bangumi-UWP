@@ -14,7 +14,7 @@ namespace Bangumi.Api.Services
         private static readonly Regex ItemStart = new Regex(@"<div\b(?=[^>]*\bclass\s*=\s*['""][^'""]*\bitem\b)[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex Anchor = new Regex(@"<a\b(?=[^>]*\bhref\s*=\s*['""](?<href>[^'""]+)['""])[^>]*>(?<text>[\s\S]*?)</a\s*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex SubjectLink = new Regex(@"<a\b(?=[^>]*\bhref\s*=\s*['""](?<href>/subject/\d+)[^'""]*['""])[^>]*>(?<text>[\s\S]*?)</a\s*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex ReplyStart = new Regex(@"<div\b(?=[^>]*\bid\s*=\s*['""]reply_(?<id>\d+)['""])(?=[^>]*\bclass\s*=\s*['""][^'""]*\brow_reply\b)[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex ReplyStart = new Regex(@"<div\b(?=[^>]*\bid\s*=\s*['""](?:post|reply)_(?<id>\d+)['""])(?=[^>]*\bclass\s*=\s*['""][^'""]*\b(?:row_reply(?:clearit)?|sub_reply_bg(?:clearit)?)\b)[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex Tag = new Regex("<[^>]+>", RegexOptions.Compiled);
 
         public static UserBlogDetail ParseDetail(string html, int blogId)
@@ -56,6 +56,7 @@ namespace Bangumi.Api.Services
                 ImageUrls = imageUrls,
                 RelatedSubjects = ParseRelatedSubjects(html),
                 Replies = ParseReplies(html, blogId),
+                ArticleReaction = ParseArticleReaction(html, blogId),
                 ContentHtml = UserProfileHtmlParser.SanitizeMarkup(content, preserveImageReferences: true)
             };
         }
@@ -117,13 +118,16 @@ namespace Bangumi.Api.Services
         {
             var result = new List<BlogReplyEntry>();
             var reactionsByFloor = PublicTimelineHtmlParser.ParseReactionsByFloorId(html);
-            var searchAt = 0;
-            foreach (Match opening in ReplyStart.Matches(html ?? string.Empty))
+            var commentArea = ExtractElementById(html, "comment_list");
+            Bangumi.Api.Common.DebugOutput.WriteLine("[Blog.ReactionSource] " + PublicTimelineHtmlParser.GetReactionParseDiagnostics(html));
+            var dropdownCount = 0;
+            var gridCount = 0;
+            foreach (Match opening in ReplyStart.Matches(commentArea ?? string.Empty))
             {
-                if (opening.Index < searchAt) continue;
-                var row = ExtractDivAt(html, opening.Index, out var end);
+                var row = ExtractDivAt(commentArea, opening.Index, out var end);
                 if (string.IsNullOrEmpty(row)) continue;
-                searchAt = end;
+                var nested = Regex.Match(row, @"<div\b(?=[^>]*\bclass\s*=\s*['""][^'""]*\bsub_reply_bg(?:clearit)?\b)[^>]*>", RegexOptions.IgnoreCase);
+                if (nested.Success) row = row.Substring(0, nested.Index);
                 var floorId = opening.Groups["id"].Value;
                 var avatarLink = Regex.Match(row, @"<a\b(?=[^>]*\bclass\s*=\s*['""][^'""]*\bavatar\b)[^>]*>",
                     RegexOptions.IgnoreCase);
@@ -139,14 +143,45 @@ namespace Bangumi.Api.Services
                 var timeTag = Regex.Match(row, @"<small\b[^>]*>[\s\S]*?</small\s*>", RegexOptions.IgnoreCase);
                 var time = timeTag.Success ? timeTag.Value : string.Empty;
                 var timeText = Text(time);
-                var message = ExtractClassMarkup(row, "message");
-                var reactions = reactionsByFloor.TryGetValue(floorId, out var found)
+                var isSubReply = Regex.IsMatch(opening.Value, @"\bsub_reply_bg(?:clearit)?\b", RegexOptions.IgnoreCase);
+                var replyLink = Regex.Match(row, @"<a\b(?=[^>]*\bclass\s*=\s*['""][^'""]*\bicon\b)(?=[^>]*\bonclick\s*=)[^>]*>", RegexOptions.IgnoreCase).Value;
+                var replyArguments = GetAttribute(replyLink, "onclick").Split(',');
+                var replyBlogId = replyArguments.Length >= 6 ? CleanReplyArgument(replyArguments[1]) : string.Empty;
+                var replyRelatedId = replyArguments.Length >= 6 ? CleanReplyArgument(replyArguments[2]) : string.Empty;
+                var replySubUserId = replyArguments.Length >= 6 ? CleanReplyArgument(replyArguments[4]) : string.Empty;
+                var replyPostUserId = replyArguments.Length >= 6 ? CleanReplyArgument(replyArguments[5]) : string.Empty;
+                var canReply = int.TryParse(replyBlogId, out var parsedBlogId) && parsedBlogId == blogId &&
+                    long.TryParse(replyRelatedId, out var parsedRelated) && parsedRelated > 0 &&
+                    long.TryParse(replySubUserId, out _) && long.TryParse(replyPostUserId, out _);
+                var message = ExtractClassMarkup(row, isSubReply ? "cmt_sub_content" : "message");
+                var dropdown = Regex.Match(row, @"<[^>]+\bclass\s*=\s*['""][^'""]*\blike_dropdown\b[^'""]*['""][^>]*>", RegexOptions.IgnoreCase).Value;
+                var grid = Regex.Match(row, @"<[^>]+\bclass\s*=\s*['""][^'""]*\blikes_grid\b[^'""]*['""][^>]*>", RegexOptions.IgnoreCase).Value;
+                var gridContent = ExtractClassMarkup(row, "likes_grid");
+                var renderedReactionCount = Regex.Matches(gridContent ?? string.Empty, @"<a\b(?=[^>]*\bclass\s*=\s*['""][^'""]*\bitem\b)[^>]*>", RegexOptions.IgnoreCase).Count;
+                if (!string.IsNullOrEmpty(dropdown)) dropdownCount++;
+                if (!string.IsNullOrEmpty(grid)) gridCount++;
+                var gridId = GetAttribute(grid, "id");
+                var relatedId = Regex.Match(gridId, @"^likes_grid_(\d+)$", RegexOptions.IgnoreCase).Groups[1].Value;
+                if (string.IsNullOrEmpty(relatedId)) relatedId = GetAttribute(dropdown, "data-like-related-id");
+                var mainId = GetAttribute(dropdown, "data-like-main-id");
+                var typeText = GetAttribute(dropdown, "data-like-type");
+                var hasReactions = reactionsByFloor.TryGetValue(relatedId, out var found) || reactionsByFloor.TryGetValue(floorId, out found);
+                var reactions = hasReactions
                     ? found : new List<PublicTimelineReaction>();
+                if (string.IsNullOrEmpty(mainId) && reactions.Count > 0) mainId = reactions[0].MainId;
+                if (string.IsNullOrEmpty(mainId) && (!string.IsNullOrEmpty(dropdown) || !string.IsNullOrEmpty(grid))) mainId = blogId.ToString();
+                if (string.IsNullOrEmpty(relatedId) && !string.IsNullOrEmpty(dropdown)) relatedId = floorId;
+                if (string.IsNullOrEmpty(typeText) && (!string.IsNullOrEmpty(dropdown) || !string.IsNullOrEmpty(grid))) typeText = "8";
+                var canReact = (!string.IsNullOrEmpty(dropdown) || !string.IsNullOrEmpty(grid)) && long.TryParse(mainId, out var main) && main > 0 &&
+                    long.TryParse(relatedId, out var related) && related > 0 && int.TryParse(typeText, out var parsedType) && (parsedType == 8 || parsedType == 20 || parsedType == 21);
+                var likeType = int.TryParse(typeText, out var parsedLikeType) ? parsedLikeType : 0;
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Blog.ReplyReaction] dropdown={!string.IsNullOrEmpty(dropdown)} grid={!string.IsNullOrEmpty(grid)} grid_items={renderedReactionCount} main_valid={long.TryParse(mainId, out _)} related_valid={long.TryParse(relatedId, out _)} type={typeText} reactions={reactions.Count} reactable={canReact}");
                 foreach (var reaction in reactions)
                 {
                     if (string.IsNullOrWhiteSpace(reaction.MainId)) reaction.MainId = blogId.ToString();
-                    reaction.RelatedId = floorId;
-                    reaction.CanInteract = true;
+                    reaction.RelatedId = relatedId;
+                    reaction.LikeType = likeType;
+                    reaction.CanInteract = canReact;
                 }
                 result.Add(new BlogReplyEntry
                 {
@@ -155,11 +190,58 @@ namespace Bangumi.Api.Services
                     UserName = Text(nameLink.Success ? nameLink.Value : string.Empty),
                     AvatarUrl = avatarUrl,
                     Time = timeText,
-                    Content = Text(message),
+                    Content = Text(Regex.Replace(message ?? string.Empty, @"<img\b[^>]*>", image =>
+                    {
+                        var alt = GetAttribute(image.Value, "alt");
+                        return Regex.IsMatch(alt, @"^\(bgm\d{1,3}\)$", RegexOptions.IgnoreCase) ? alt : string.Empty;
+                    }, RegexOptions.IgnoreCase)),
+                    CanReact = canReact,
+                    LikeMainId = mainId,
+                    LikeRelatedId = relatedId,
+                    LikeType = likeType,
+                    IsSubReply = isSubReply,
+                    ReplyRelatedId = replyRelatedId,
+                    ReplySubUserId = replySubUserId,
+                    ReplyPostUserId = replyPostUserId,
+                    CanReply = canReply,
                     Reactions = reactions
                 });
             }
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Blog.Replies] comment_area={!string.IsNullOrEmpty(commentArea)} rows={result.Count} sub={result.Count(item => item.IsSubReply)} dropdowns={dropdownCount} grids={gridCount} reaction_rows={result.Count(item => item.Reactions.Count > 0)} reactable={result.Count(item => item.CanReact)} reaction_groups={reactionsByFloor.Count}");
             return result;
+        }
+
+        private static string CleanReplyArgument(string value)
+        {
+            return (value ?? string.Empty).Trim().Trim(' ', '\'', '"', ')', ';');
+        }
+
+        private static BlogReplyEntry ParseArticleReaction(string html, int blogId)
+        {
+            var commentStart = Regex.Match(html ?? string.Empty, @"<[^>]+\bid\s*=\s*['""]comment_list['""][^>]*>", RegexOptions.IgnoreCase);
+            var article = commentStart.Success ? html.Substring(0, commentStart.Index) : html ?? string.Empty;
+            var dropdown = Regex.Match(article, @"<[^>]+\bclass\s*=\s*['""][^'""]*\blike_dropdown\b[^'""]*['""][^>]*>", RegexOptions.IgnoreCase).Value;
+            var grid = Regex.Match(article, @"<[^>]+\bclass\s*=\s*['""][^'""]*\blikes_grid\b[^'""]*['""][^>]*>", RegexOptions.IgnoreCase).Value;
+            var relatedId = Regex.Match(GetAttribute(grid, "id"), @"^likes_grid_(\d+)$", RegexOptions.IgnoreCase).Groups[1].Value;
+            if (string.IsNullOrEmpty(relatedId)) relatedId = GetAttribute(dropdown, "data-like-related-id");
+            var mainId = GetAttribute(dropdown, "data-like-main-id");
+            var typeText = GetAttribute(dropdown, "data-like-type");
+            var groups = PublicTimelineHtmlParser.ParseReactionsByFloorId(html);
+            var reactions = groups.TryGetValue(relatedId, out var found) ? found : new List<PublicTimelineReaction>();
+            if (string.IsNullOrEmpty(mainId) && reactions.Count > 0) mainId = reactions[0].MainId;
+            if (string.IsNullOrEmpty(mainId) && !string.IsNullOrEmpty(dropdown)) mainId = blogId.ToString();
+            if (string.IsNullOrEmpty(typeText) && !string.IsNullOrEmpty(dropdown)) typeText = "8";
+            var canReact = !string.IsNullOrEmpty(dropdown) && long.TryParse(mainId, out var main) && main > 0 &&
+                long.TryParse(relatedId, out var related) && related > 0 && int.TryParse(typeText, out var type) && (type == 8 || type == 20 || type == 21);
+            var likeType = int.TryParse(typeText, out var parsedLikeType) ? parsedLikeType : 0;
+            foreach (var reaction in reactions)
+            {
+                reaction.RelatedId = relatedId;
+                reaction.LikeType = likeType;
+                reaction.CanInteract = canReact;
+            }
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Blog.ArticleReaction] dropdown={!string.IsNullOrEmpty(dropdown)} grid={!string.IsNullOrEmpty(grid)} main_valid={long.TryParse(mainId, out _)} related_valid={long.TryParse(relatedId, out _)} type={typeText} reactions={reactions.Count} reactable={canReact} groups={groups.Count}");
+            return new BlogReplyEntry { Id = blogId.ToString(), LikeMainId = mainId, LikeRelatedId = relatedId, LikeType = likeType, CanReact = canReact, Reactions = reactions };
         }
 
         private static string GetAttribute(string tag, string name)
@@ -414,11 +496,12 @@ namespace Bangumi.Api.Services
             var opening = Regex.Match(html ?? string.Empty, openingPattern, RegexOptions.IgnoreCase | RegexOptions.Singleline);
             if (!opening.Success) return string.Empty;
             var tagName = opening.Groups["tag"].Value;
-            var close = Regex.Match(html, "</" + Regex.Escape(tagName) + @"\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline,
+            if (string.Equals(tagName, "div", StringComparison.OrdinalIgnoreCase))
+                return ExtractDivAt(html, opening.Index, out _);
+            var contentStart = opening.Index + opening.Length;
+            var close = Regex.Match(html.Substring(contentStart), "</" + Regex.Escape(tagName) + @"\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline,
                 TimeSpan.FromSeconds(1));
-            return close.Success && close.Index >= opening.Index + opening.Length
-                ? html.Substring(opening.Index + opening.Length, close.Index - opening.Index - opening.Length)
-                : string.Empty;
+            return close.Success ? html.Substring(contentStart, close.Index) : string.Empty;
         }
     }
 }

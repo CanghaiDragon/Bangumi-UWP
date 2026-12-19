@@ -1,10 +1,14 @@
 # Bangumi.Network.Native
 
-An x64-only in-process UWP C++/WinRT Runtime Component. It reuses the ECH implementation source and public-root bundle from `ConnectionTest`, and links the existing x64 UWP OpenSSL static libraries by default:
+An in-process UWP C++/WinRT Runtime Component configured for x86, x64 and ARM64. It reuses the ECH implementation source and public-root bundle from `ConnectionTest`, and selects architecture-specific UWP OpenSSL static libraries by default:
+
+`D:\Bangumi\ConnectionTest\dependencies\openssl-4.0.1-uwp-x86`
 
 `D:\Bangumi\ConnectionTest\dependencies\openssl-4.0.1-uwp-x64`
 
-Set the `OpenSSLRoot` MSBuild property if the shared dependency is stored elsewhere. OpenSSL is not rebuilt by this project. The upstream Apache 2.0 license and build record remain with that dependency.
+`D:\Bangumi\ConnectionTest\dependencies\openssl-4.0.1-uwp-arm64`
+
+Set the `OpenSSLRoot` MSBuild property if the shared dependency is stored elsewhere. OpenSSL is not rebuilt by this project. The upstream Apache 2.0 license and build record remain with each dependency. x86, x64 and ARM64 runtime behavior and packaging still require validation on matching devices.
 
 The component exposes `EchHttpClient.SendAsync(url, method, headersJson, body, enableEch, timeout)`. Requests use HTTPS, HTTP/1.1, binary bodies and JSON string-valued headers. Responses return status, response headers and a base64-encoded binary body in a JSON envelope. The component requires ECH; callers needing system TLS must use their system transport. When a caller does not supply `Cookie`, it adds the existing `chii_searchDateLine` cookie for compatibility with the Bangumi service.
 

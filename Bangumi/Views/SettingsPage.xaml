@@ -91,16 +91,16 @@
 
                         <ToggleSwitch FontSize="16" IsOn="{x:Bind ViewModel.UseEchForBangumiNetwork, Mode=TwoWay}"
                                       IsEnabled="{x:Bind ViewModel.IsEchForBangumiNetworkSupported, Mode=OneWay}"
-                                      OnContent="ECH 直连"
+                                      OnContent="启用ECH直连"
                                       OffContent="系统网络">
                             <ToggleSwitch.Header>
                                 <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
-                                           Text="Bangumi API 与图片网络方式（仅 x64 支持 ECH）"
+                                           Text="Bangumi API 与图片网络方式"
                                            Margin="0,4,0,0"
                                            TextWrapping="Wrap" />
                             </ToggleSwitch.Header>
                         </ToggleSwitch>
-                        <TextBlock Text="适用于 Bangumi 查询、登录、收藏、进度及图片加载。ECH 失败时不会自动回退。"
+                        <TextBlock Text="可在中国大陆地区不使用 VPN 直连 Bangumi。ECH 连接失败时不会自动回退。"
                                    Margin="0,0,0,10"
                                    TextWrapping="Wrap" />
 

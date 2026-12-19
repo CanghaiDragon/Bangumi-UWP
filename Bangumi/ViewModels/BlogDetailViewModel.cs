@@ -55,22 +55,23 @@ namespace Bangumi.ViewModels
             finally { IsLoading = false; }
         }
 
-        public async Task ReplyAsync(string content)
+        public async Task ReplyAsync(string content, BlogReplyEntry reply = null)
         {
             if (Blog == null) throw new System.InvalidOperationException("日志尚未加载。");
             await RunActionAsync(async () =>
             {
-                await BangumiApi.BgmApi.ReplyToBlog(Blog.Id, content, Blog.FormHash);
+                await BangumiApi.BgmApi.ReplyToBlog(Blog.Id, content, Blog.FormHash, reply);
                 await LoadCoreAsync(Blog.Id);
             });
         }
 
-        public async Task LikeReplyAsync(string floorId, string value)
+        public async Task LikeReplyAsync(BlogReplyEntry reply, string value)
         {
             if (Blog == null) throw new System.InvalidOperationException("日志尚未加载。");
+            if (reply == null || !reply.CanReact) throw new System.InvalidOperationException("该评论没有可用的表情回复入口。");
             await RunActionAsync(async () =>
             {
-                await BangumiApi.BgmApi.LikeBlogReply(Blog.Id, floorId, value, Blog.FormHash);
+                await BangumiApi.BgmApi.LikeBlogReply(Blog.Id, reply.LikeMainId, reply.LikeRelatedId, reply.LikeType, value, Blog.FormHash);
                 await LoadCoreAsync(Blog.Id);
             });
         }

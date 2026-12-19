@@ -20,6 +20,7 @@ namespace Bangumi.Views
 
     public sealed partial class MonoDetailPage : Page, IPageStatus
     {
+        private Bangumi.Controls.PageShareBar PageShare;
         private MonoDetailPageArgs _args;
         private List<MonoRelatedPerson> _relatedCharacters = new List<MonoRelatedPerson>();
         private List<MonoRelatedSubject> _relatedSubjects = new List<MonoRelatedSubject>();
@@ -27,7 +28,11 @@ namespace Bangumi.Views
         private bool? _isCollected;
         private bool _collectionBusy;
         public bool IsLoading { get; private set; }
-        public MonoDetailPage() => InitializeComponent();
+        public MonoDetailPage()
+        {
+            InitializeComponent();
+            PageShare = new Bangumi.Controls.PageShareBar(PageShareCommandBar);
+        }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
@@ -39,6 +44,8 @@ namespace Bangumi.Views
                 return;
             }
             PageTitle.Text = _args.IsCharacter ? "角色" : "人物";
+            PageShare.SetTarget("https://bgm.tv/" + (_args.IsCharacter ? "character/" : "person/") + _args.Id,
+                _args.Id.ToString(), PageTitle.Text, PageTitle.Text);
             PeopleTitle.Text = _args.IsCharacter ? "配音演员" : "出演角色";
             await LoadAsync();
         }
@@ -76,6 +83,8 @@ namespace Bangumi.Views
                 var item = await BangumiApi.BgmApi.MonoDetail(_args.Id, _args.IsCharacter);
                 if (item == null) throw new InvalidOperationException("Empty detail response.");
                 NameText.Text = WebUtility.HtmlDecode(item.Name ?? string.Empty);
+                PageShare.SetTarget("https://bgm.tv/" + (_args.IsCharacter ? "character/" : "person/") + _args.Id,
+                    _args.Id.ToString(), NameText.Text, PageTitle.Text);
                 Portrait.Source = item.Images?.Large ?? item.Images?.Medium ?? item.Images?.Small;
                 InfoText.Text = FormatInfobox(item.Infobox);
                 SummaryText.Text = WebUtility.HtmlDecode(item.Summary ?? string.Empty);

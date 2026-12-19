@@ -19,13 +19,19 @@ namespace Bangumi.Views
 {
     public sealed partial class BlogDetailPage : Page, IPageStatus
     {
+        private Bangumi.Controls.PageShareBar PageShare;
         public BlogDetailViewModel ViewModel { get; } = new BlogDetailViewModel();
         private int _blogId;
         private int _loadedBlogId;
         private bool _isActionRunning;
         public bool IsLoading => ViewModel.IsLoading;
 
-        public BlogDetailPage() => InitializeComponent();
+        public BlogDetailPage()
+        {
+            InitializeComponent();
+            PageShare = new Bangumi.Controls.PageShareBar(PageShareCommandBar);
+            ReplyEmojiHost.Content = BangumiEmoji.CreatePicker(ReplyTextBox);
+        }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
@@ -35,6 +41,7 @@ namespace Bangumi.Views
                 NotificationHelper.Notify("日志编号无效。", NotifyType.Error);
                 return;
             }
+            PageShare.SetTarget("https://bgm.tv/blog/" + _blogId, _blogId.ToString(), "Bangumi 日志", "日志");
             await LoadAsync();
         }
 
@@ -44,6 +51,7 @@ namespace Bangumi.Views
             try
             {
                 await ViewModel.LoadAsync(_blogId);
+                PageShare.SetTarget("https://bgm.tv/blog/" + _blogId, _blogId.ToString(), ViewModel.Blog?.Title, "日志");
                 _loadedBlogId = _blogId;
                 await RenderBlogContentAsync();
             }
@@ -163,34 +171,65 @@ namespace Bangumi.Views
                 MainPage.RootPage?.NavigateToEpisodePage(subjectId, Frame);
         }
 
+        private async void ReplyToBlogComment_Click(object sender, RoutedEventArgs e)
+        {
+            var button = sender as Button;
+            var reply = button?.DataContext as BlogReplyEntry;
+            if (_isActionRunning || reply == null || !reply.CanReply) return;
+            var input = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 96,
+                PlaceholderText = "写下回复" };
+            var content = new StackPanel { Spacing = 8 };
+            content.Children.Add(input);
+            content.Children.Add(BangumiEmoji.CreatePicker(input));
+            var dialog = new ContentDialog
+            {
+                Title = "回复 " + reply.UserName,
+                Content = content,
+                PrimaryButtonText = "发送",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = XamlRoot
+            };
+            TimelineDialogStyle.Apply(dialog);
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text)) return;
+            await RunBlogActionAsync(() => ViewModel.ReplyAsync(input.Text, reply), "回复评论失败");
+        }
+
         private async void BlogReaction_Click(object sender, RoutedEventArgs e)
         {
             if (!(sender is Button button) || !(button.DataContext is PublicTimelineReaction reaction) || _isActionRunning)
                 return;
-            await RunBlogActionAsync(() => ViewModel.LikeReplyAsync(reaction.RelatedId, reaction.Value), "表情操作失败");
+            var blog = ViewModel.Blog;
+            var reply = blog?.ArticleReaction?.LikeRelatedId == reaction.RelatedId
+                ? blog.ArticleReaction
+                : blog?.Replies?.FirstOrDefault(item => item.LikeRelatedId == reaction.RelatedId);
+            if (reply == null) return;
+            await RunBlogActionAsync(() => ViewModel.LikeReplyAsync(reply, reaction.Value), "表情操作失败");
         }
 
         private void AddBlogReaction_Click(object sender, RoutedEventArgs e)
         {
-            if (!(sender is Button button) || !(button.Tag is string floorId) || _isActionRunning) return;
+            var button = sender as Button;
+            var reply = button?.DataContext as BlogReplyEntry;
+            if (button == null || reply == null || !reply.CanReact || _isActionRunning) return;
             var flyout = new MenuFlyout();
             var reactions = new[]
             {
-                new[] { "\uE043", "0" }, new[] { "\uE058", "104" }, new[] { "\uE026", "54" }, new[] { "\uE07C", "140" },
-                new[] { "\uE06A", "122" }, new[] { "\uE04A", "90" }, new[] { "\uE048", "88" }, new[] { "\uE040", "80" }
+                new[] { "\uE043", "0" }, new[] { "\uE03F", "79" }, new[] { "\uE026", "54" }, new[] { "\uE07C", "140" },
+                new[] { "\uE02E", "62" }, new[] { "\uE06A", "122" }, new[] { "\uE058", "104" }, new[] { "\uE040", "80" },
+                new[] { "\uE07D", "141" }, new[] { "\uE048", "88" }, new[] { "\uE045", "85" }, new[] { "\uE04A", "90" }
             };
             foreach (var reaction in reactions)
             {
                 var item = new MenuFlyoutItem
                 {
-                    Text = reaction[0], Tag = new[] { floorId, reaction[1] },
+                    Text = reaction[0], Tag = reaction[1],
                     FontFamily = new Windows.UI.Xaml.Media.FontFamily("ms-appx:///Assets/Fonts/BgmV3_1.ttf#Bgm"),
                     FontSize = 20
                 };
                 item.Click += async (_, __) =>
                 {
-                    var values = (string[])item.Tag;
-                    await RunBlogActionAsync(() => ViewModel.LikeReplyAsync(values[0], values[1]), "表情操作失败");
+                    await RunBlogActionAsync(() => ViewModel.LikeReplyAsync(reply, (string)item.Tag), "表情操作失败");
                 };
                 flyout.Items.Add(item);
             }

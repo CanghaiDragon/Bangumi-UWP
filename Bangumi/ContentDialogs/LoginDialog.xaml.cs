@@ -20,8 +20,9 @@ namespace Bangumi.ContentDialogs
         public LoginDialog()
         {
             InitializeComponent();
+            Bangumi.Views.TimelineDialogStyle.Apply(this);
             EchToggle.IsOn = SelectedNetworkTransport.IsEchEnabled;
-#if BANGUMI_ECH_X64
+#if BANGUMI_ECH_SUPPORTED
             EchToggle.IsEnabled = true;
 #else
             EchToggle.IsEnabled = false;
@@ -33,7 +34,7 @@ namespace Bangumi.ContentDialogs
         private void EchToggle_Toggled(object sender, RoutedEventArgs e)
         {
             var enabled = EchToggle.IsOn;
-#if BANGUMI_ECH_X64
+#if BANGUMI_ECH_SUPPORTED
             if (SettingHelper.UseEchForBangumiNetwork == enabled) return;
             SettingHelper.UseEchForBangumiNetwork = enabled;
             _loginFlow = null;
@@ -181,7 +182,7 @@ namespace Bangumi.ContentDialogs
         {
             get
             {
-#if BANGUMI_ECH_X64
+#if BANGUMI_ECH_SUPPORTED
                 return true;
 #else
                 return false;

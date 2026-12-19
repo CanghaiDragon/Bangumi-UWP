@@ -24,7 +24,8 @@
             </Grid>
         </DataTemplate>
     </Page.Resources>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" VerticalScrollMode="Enabled">
+    <Grid>
+    <ScrollViewer Margin="0,0,0,48" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Enabled">
         <StackPanel Padding="24,18,24,28" Spacing="18">
             <StackPanel Orientation="Horizontal" Spacing="14">
                 <appcontrols:BangumiImageEx Width="72" Height="72"
@@ -36,6 +37,12 @@
                                             CornerRadius="36" Stretch="UniformToFill"/>
                 <StackPanel VerticalAlignment="Center" Spacing="5">
                     <TextBlock Text="{x:Bind ViewModel.UserTitle, Mode=OneWay}" FontSize="24"/>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock x:Name="RelationshipText" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"/>
+                        <Button x:Name="AddFriendButton" Content="添加好友" Click="AddFriendButton_Click"
+                                Visibility="Collapsed" Padding="8,4"/>
+                    </StackPanel>
                     <TextBlock Text="{x:Bind ViewModel.UserSign, Mode=OneWay}" FontSize="16"
                                TextWrapping="Wrap" Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"/>
                 </StackPanel>
@@ -99,4 +106,6 @@
             </Grid>
         </StackPanel>
     </ScrollViewer>
+    <CommandBar x:Name="PageShareCommandBar" VerticalAlignment="Bottom" RequestedTheme="Dark" DefaultLabelPosition="Right" Background="{ThemeResource SystemControlAltMediumLowAcrylicElementMediumBrush}" />
+    </Grid>
 </Page>

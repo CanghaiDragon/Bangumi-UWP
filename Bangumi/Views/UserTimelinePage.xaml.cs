@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Documents;
 using Windows.UI.Xaml.Navigation;
 
 namespace Bangumi.Views
@@ -98,6 +99,21 @@ namespace Bangumi.Views
             if (!(sender is Button button) || !(button.DataContext is PublicTimelineEntry entry) ||
                 !Uri.TryCreate(entry.UserUrl, UriKind.Absolute, out var uri) ||
                 !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(uri.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase)) return;
+
+            var segments = uri.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length != 2 || !string.Equals(segments[0], "user", StringComparison.OrdinalIgnoreCase)) return;
+            var userId = Uri.UnescapeDataString(segments[1]);
+            if (string.IsNullOrWhiteSpace(userId) || userId.IndexOfAny(new[] { '/', '\\' }) >= 0) return;
+
+            MainPage.RootPage?.NavigateToSidePage(typeof(TimeMachinePage), userId);
+        }
+
+        private void TimelineFriendUserHyperlink_Click(Hyperlink hyperlink, HyperlinkClickEventArgs e)
+        {
+            if (hyperlink == null) return;
+            if (!Uri.TryCreate(TimelineHyperlinkProperties.GetUserUrl(hyperlink), UriKind.Absolute, out var uri)) return;
+            if (uri == null || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(uri.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase)) return;
 
             var segments = uri.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
@@ -247,6 +263,7 @@ namespace Bangumi.Views
                 DefaultButton = ContentDialogButton.Primary,
                 XamlRoot = XamlRoot
             };
+            TimelineDialogStyle.Apply(dialog);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text)) return;
 
             _isTimelineActionRunning = true;
@@ -264,6 +281,13 @@ namespace Bangumi.Views
             {
                 _isTimelineActionRunning = false;
             }
+        }
+
+        private void TimelineOpenStatusButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.DataContext is PublicTimelineEntry entry && entry.CanOpenStatus)
+                MainPage.RootPage?.NavigateToSidePage(typeof(TimelineStatusPage), new TimelineStatusPageArgs { Url = entry.ReplyUrl, Entry = entry },
+                    preserveBackStack: MainPage.RootPage.IsRightContentFrame(Frame));
         }
 
         private async void TimelineViewRepliesButton_Click(object sender, RoutedEventArgs e)
@@ -350,6 +374,7 @@ namespace Bangumi.Views
                     DefaultButton = ContentDialogButton.Primary,
                     XamlRoot = XamlRoot
                 };
+                TimelineDialogStyle.Apply(dialog);
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(replyInput.Text)) return;
                 if (!BangumiApi.BgmOAuth.IsLogin)
                 {
@@ -381,6 +406,7 @@ namespace Bangumi.Views
                 CloseButtonText = "确定",
                 XamlRoot = XamlRoot
             };
+            TimelineDialogStyle.Apply(dialog);
             await dialog.ShowAsync();
         }
 

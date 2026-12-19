@@ -109,7 +109,7 @@ namespace Bangumi.ViewModels
         {
             get
             {
-#if BANGUMI_ECH_X64
+#if BANGUMI_ECH_SUPPORTED
                 return true;
 #else
                 return false;

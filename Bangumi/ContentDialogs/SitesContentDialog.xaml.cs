@@ -22,6 +22,7 @@ namespace Bangumi.ContentDialogs
         public SitesContentDialog()
         {
             this.InitializeComponent();
+            Bangumi.Views.TimelineDialogStyle.Apply(this);
         }
 
         private void ContentDialog_Loaded(object sender, RoutedEventArgs e)

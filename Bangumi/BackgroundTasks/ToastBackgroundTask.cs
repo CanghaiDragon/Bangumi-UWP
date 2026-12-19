@@ -61,7 +61,7 @@ namespace Bangumi.BackgroundTasks
                     ApplicationData.Current.LocalCacheFolder.Path,
                     EncryptionHelper.EncryptionAsync,
                     EncryptionHelper.DecryptionAsync,
-#if BANGUMI_ECH_X64
+#if BANGUMI_ECH_SUPPORTED
                     Bangumi.MainPage.SendBangumiApiWithSelectedTransportAsync,
                     () => SettingHelper.UseEchForBangumiNetwork);
 #else

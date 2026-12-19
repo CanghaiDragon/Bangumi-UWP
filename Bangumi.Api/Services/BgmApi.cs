@@ -1,4 +1,4 @@
-﻿using Bangumi.Api.Common;
+using Bangumi.Api.Common;
 using Bangumi.Api.Exceptions;
 using Bangumi.Api.Models;
 using Flurl;
@@ -456,6 +456,20 @@ namespace Bangumi.Api.Services
             return await ReplyToTimeline(entry, content, (PublicTimelineReply)null);
         }
 
+        public async Task<TimelineStatusDetail> TimelineStatus(string url, bool useWebsiteSession)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+                !string.Equals(uri.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase) || !uri.IsDefaultPort ||
+                !Regex.IsMatch(uri.AbsolutePath, @"^/user/[^/]+/timeline/status/[0-9]+/?$", RegexOptions.IgnoreCase))
+                throw new ArgumentException("吐槽链接无效。", nameof(url));
+            var pageUri = new Uri(uri.GetLeftPart(UriPartial.Path));
+            var html = useWebsiteSession ? await GetAuthenticatedHtmlAsync(pageUri, "Timeline.Status")
+                                         : await GetPublicHtmlAsync(pageUri, "Timeline.Status");
+            var detail = PublicTimelineHtmlParser.ParseTimelineStatus(html, pageUri);
+            detail.Entry.CanReply = useWebsiteSession && detail.Entry.CanReply;
+            return detail;
+        }
+
         public async Task<List<PublicTimelineReply>> TimelineReplies(PublicTimelineEntry entry)
         {
             if (entry == null || string.IsNullOrWhiteSpace(entry.ReplyUrl) ||
@@ -635,43 +649,62 @@ namespace Bangumi.Api.Services
                 : await GetPublicHtmlAsync(uri, "UserBlog.Detail");
             var detail = UserBlogsHtmlParser.ParseDetail(html, blogId);
             detail.CanInteract = useWebsiteSession;
+            if (detail.ArticleReaction != null)
+            {
+                detail.ArticleReaction.CanReact = useWebsiteSession && detail.ArticleReaction.CanReact;
+                foreach (var reaction in detail.ArticleReaction.Reactions)
+                    reaction.CanInteract = detail.ArticleReaction.CanReact;
+            }
             foreach (var reply in detail.Replies)
             {
                 reply.CanInteract = useWebsiteSession;
+                reply.CanReply = useWebsiteSession && reply.CanReply;
                 foreach (var reaction in reply.Reactions)
-                    reaction.CanInteract = useWebsiteSession;
+                    reaction.CanInteract = useWebsiteSession && reply.CanReact;
+                reply.CanReact = useWebsiteSession && reply.CanReact;
             }
             return detail;
         }
 
-        public async Task<bool> ReplyToBlog(int blogId, string content, string formHash)
+        public async Task<bool> ReplyToBlog(int blogId, string content, string formHash, BlogReplyEntry reply = null)
         {
             if (blogId <= 0) throw new ArgumentOutOfRangeException(nameof(blogId));
             if (string.IsNullOrWhiteSpace(content)) throw new ArgumentException("吐槽内容不能为空。", nameof(content));
             formHash = await EnsureBlogFormHashAsync(blogId, formHash);
             var uri = new Uri($"https://bgm.tv/blog/entry/{blogId}/new_reply?ajax=1");
-            var body = await EncodeFormAsync(new[]
+            var fields = new List<KeyValuePair<string, string>>
             {
                 new KeyValuePair<string, string>("content", content.Trim()),
                 new KeyValuePair<string, string>("related_photo", "0"),
                 new KeyValuePair<string, string>("lastview", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString()),
                 new KeyValuePair<string, string>("formhash", formHash),
                 new KeyValuePair<string, string>("submit", "submit")
-            });
+            };
+            if (reply != null)
+            {
+                if (!reply.CanReply || !long.TryParse(reply.ReplyRelatedId, out var related) || related <= 0 ||
+                    !long.TryParse(reply.ReplySubUserId, out _) || !long.TryParse(reply.ReplyPostUserId, out _))
+                    throw new ArgumentException("该评论没有有效的回复入口。", nameof(reply));
+                fields.Add(new KeyValuePair<string, string>("related", reply.ReplyRelatedId));
+                fields.Add(new KeyValuePair<string, string>("sub_reply_uid", reply.ReplySubUserId));
+                fields.Add(new KeyValuePair<string, string>("post_uid", reply.ReplyPostUserId));
+            }
+            var body = await EncodeFormAsync(fields);
             var response = await SendAuthenticatedTimelineActionAsync(uri, "POST", body,
                 $"https://bgm.tv/blog/{blogId}", "UserBlog.Reply");
             return ValidateTimelineActionResponse(response, "日志吐槽发送失败。");
         }
 
-        public async Task<bool> LikeBlogReply(int blogId, string floorId, string value, string formHash)
+        public async Task<bool> LikeBlogReply(int blogId, string mainId, string relatedId, int likeType, string value, string formHash)
         {
             if (blogId <= 0) throw new ArgumentOutOfRangeException(nameof(blogId));
-            if (!long.TryParse(floorId, out var floor) || floor <= 0)
-                throw new ArgumentException("日志回复缺少有效楼层编号。", nameof(floorId));
-            if (!new[] { "0", "104", "54", "140", "122", "90", "88", "80" }.Contains(value))
+            if (!long.TryParse(relatedId, out var floor) || floor <= 0 ||
+                !long.TryParse(mainId, out var main) || main <= 0 || (likeType != 8 && likeType != 20 && likeType != 21))
+                throw new ArgumentException("日志回复缺少有效楼层编号。", nameof(relatedId));
+            if (!new[] { "0", "79", "54", "140", "62", "122", "104", "80", "141", "88", "85", "90" }.Contains(value))
                 throw new ArgumentException("不支持此 Bangumi 表情。", nameof(value));
             formHash = await EnsureBlogFormHashAsync(blogId, formHash);
-            var uri = new Uri("https://bgm.tv/like?type=8&main_id=" + blogId + "&id=" + floor +
+            var uri = new Uri("https://bgm.tv/like?type=" + likeType + "&main_id=" + main + "&id=" + floor +
                 "&value=" + Uri.EscapeDataString(value) + "&gh=" + Uri.EscapeDataString(formHash) + "&ajax=1");
             var response = await SendAuthenticatedTimelineActionAsync(uri, "POST", null,
                 $"https://bgm.tv/blog/{blogId}", "UserBlog.Like");

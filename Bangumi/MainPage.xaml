@@ -83,6 +83,12 @@
                             <KeyboardAccelerator Modifiers="Control" Key="Q"/>
                         </AppBarButton.KeyboardAccelerators>
                     </AppBarButton>
+                    <AppBarButton x:Name="RadioButton" Width="48" Click="RadioButton_Click" ToolTipService.ToolTip="电波提醒">
+                        <Grid Width="32" Height="32">
+                            <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xEA8F;" FontSize="32" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Ellipse x:Name="RadioUnreadDot" Width="8" Height="8" Fill="#E74856" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"/>
+                        </Grid>
+                    </AppBarButton>
                     <AppBarButton x:Name="LoginButton"
                                   Width="48"
                                   Click="LoginButton_Click"
@@ -145,6 +151,7 @@
                         <Setter Target="NetworkErrorButton.Width" Value="36"/>
                         <Setter Target="RefreshButton.Width" Value="36"/>
                         <Setter Target="SearchButton.Width" Value="36"/>
+                        <Setter Target="RadioButton.Width" Value="36"/>
                         <Setter Target="LoginButton.Width" Value="48"/>
                         <Setter Target="SettingButton.Width" Value="36"/>
                     </VisualState.Setters>
@@ -157,6 +164,7 @@
                         <Setter Target="NetworkErrorButton.Width" Value="48"/>
                         <Setter Target="RefreshButton.Width" Value="48"/>
                         <Setter Target="SearchButton.Width" Value="48"/>
+                        <Setter Target="RadioButton.Width" Value="48"/>
                         <Setter Target="LoginButton.Width" Value="48"/>
                         <Setter Target="SettingButton.Width" Value="48"/>
                     </VisualState.Setters>

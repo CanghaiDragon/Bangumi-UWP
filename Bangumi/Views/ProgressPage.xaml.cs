@@ -1,4 +1,4 @@
-﻿using Bangumi.Api;
+using Bangumi.Api;
 using Bangumi.Api.Models;
 using Bangumi.Data;
 using Bangumi.Helper;
@@ -12,6 +12,7 @@ using Windows.System;
 using Windows.UI.Input;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Documents;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media.Animation;
 
@@ -121,6 +122,7 @@ namespace Bangumi.Views
                 Title = "新建吐槽", Content = content, PrimaryButtonText = "发送",
                 CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary, XamlRoot = XamlRoot
             };
+            TimelineDialogStyle.Apply(dialog);
             var sent = false;
             dialog.PrimaryButtonClick += async (senderDialog, args) =>
             {
@@ -222,6 +224,21 @@ namespace Bangumi.Views
             if (!(sender is Button button) || !(button.DataContext is PublicTimelineEntry entry) ||
                 !Uri.TryCreate(entry.UserUrl, UriKind.Absolute, out var uri) ||
                 !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(uri.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase)) return;
+
+            var segments = uri.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length != 2 || !string.Equals(segments[0], "user", StringComparison.OrdinalIgnoreCase)) return;
+            var userId = Uri.UnescapeDataString(segments[1]);
+            if (string.IsNullOrWhiteSpace(userId) || userId.IndexOfAny(new[] { '/', '\\' }) >= 0) return;
+
+            MainPage.RootPage?.NavigateToSidePage(typeof(TimeMachinePage), userId);
+        }
+
+        private void TimelineFriendUserHyperlink_Click(Hyperlink hyperlink, HyperlinkClickEventArgs e)
+        {
+            if (hyperlink == null) return;
+            if (!Uri.TryCreate(TimelineHyperlinkProperties.GetUserUrl(hyperlink), UriKind.Absolute, out var uri)) return;
+            if (uri == null || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(uri.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase)) return;
 
             var segments = uri.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
@@ -369,6 +386,7 @@ namespace Bangumi.Views
                 DefaultButton = ContentDialogButton.Primary,
                 XamlRoot = XamlRoot
             };
+            TimelineDialogStyle.Apply(dialog);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text)) return;
 
             _isTimelineActionRunning = true;
@@ -386,6 +404,13 @@ namespace Bangumi.Views
             {
                 _isTimelineActionRunning = false;
             }
+        }
+
+        private void TimelineOpenStatusButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.DataContext is PublicTimelineEntry entry && entry.CanOpenStatus)
+                MainPage.RootPage?.NavigateToSidePage(typeof(TimelineStatusPage), new TimelineStatusPageArgs { Url = entry.ReplyUrl, Entry = entry },
+                    preserveBackStack: MainPage.RootPage.IsRightContentFrame(Frame));
         }
 
         private async void TimelineViewRepliesButton_Click(object sender, RoutedEventArgs e)
@@ -472,6 +497,7 @@ namespace Bangumi.Views
                     DefaultButton = ContentDialogButton.Primary,
                     XamlRoot = XamlRoot
                 };
+                TimelineDialogStyle.Apply(dialog);
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(replyInput.Text)) return;
                 if (!BangumiApi.BgmOAuth.IsLogin)
                 {
@@ -503,6 +529,7 @@ namespace Bangumi.Views
                 CloseButtonText = "确定",
                 XamlRoot = XamlRoot
             };
+            TimelineDialogStyle.Apply(dialog);
             await dialog.ShowAsync();
         }
 
@@ -656,5 +683,63 @@ namespace Bangumi.Views
 
         public DataTemplate ProgressSubjectTemplate { get; set; }
         public DataTemplate ProgressBookSubjectTemplate { get; set; }
+    }
+
+    internal static class TimelineDialogStyle
+    {
+        public static void Apply(ContentDialog dialog)
+        {
+            if (!(Application.Current is App app) || !app.UseClassicControls) return;
+            dialog.CornerRadius = new CornerRadius(0);
+            foreach (var dictionary in app.Resources.MergedDictionaries)
+            {
+                if (dictionary.ContainsKey("ClassicDialogAccentButtonStyle"))
+                {
+                    var accentStyle = (Style)dictionary["ClassicDialogAccentButtonStyle"];
+                    var buttonStyle = new Style(typeof(Button));
+                    buttonStyle.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(0)));
+                    dialog.PrimaryButtonStyle = dialog.DefaultButton == ContentDialogButton.Primary ? accentStyle : buttonStyle;
+                    dialog.SecondaryButtonStyle = dialog.DefaultButton == ContentDialogButton.Secondary ? accentStyle : buttonStyle;
+                    dialog.CloseButtonStyle = dialog.DefaultButton == ContentDialogButton.Close ? accentStyle : buttonStyle;
+                    dialog.Loaded += (sender, args) =>
+                    {
+                        var buttonName = dialog.DefaultButton == ContentDialogButton.Primary ? "PrimaryButton" :
+                            dialog.DefaultButton == ContentDialogButton.Secondary ? "SecondaryButton" :
+                            dialog.DefaultButton == ContentDialogButton.Close ? "CloseButton" : null;
+                        if (buttonName == null) return;
+                        var button = FindButton(dialog, buttonName);
+                        if (button == null) return;
+                        foreach (var setter in accentStyle.Setters)
+                        {
+                            if (setter is Setter value && value.Property == Control.TemplateProperty)
+                                button.Template = (ControlTemplate)value.Value;
+                        }
+                    };
+                    return;
+                }
+            }
+        }
+
+        private static Button FindButton(DependencyObject parent, string name)
+        {
+            var count = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent);
+            for (var i = 0; i < count; i++)
+            {
+                var child = Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
+                if (child is Button button && button.Name == name) return button;
+                var found = FindButton(child, name);
+                if (found != null) return found;
+            }
+            return null;
+        }
+    }
+
+    public static class TimelineHyperlinkProperties
+    {
+        public static readonly DependencyProperty UserUrlProperty = DependencyProperty.RegisterAttached(
+            "UserUrl", typeof(string), typeof(TimelineHyperlinkProperties), new PropertyMetadata(string.Empty));
+
+        public static string GetUserUrl(DependencyObject element) => (string)element.GetValue(UserUrlProperty);
+        public static void SetUserUrl(DependencyObject element, string value) => element.SetValue(UserUrlProperty, value);
     }
 }

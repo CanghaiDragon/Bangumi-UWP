@@ -1,4 +1,4 @@
-﻿using Bangumi.Api.Models;
+using Bangumi.Api.Models;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -13,8 +13,8 @@ namespace Bangumi.Api.Services
         Task<List<UserMonoItem>> UserMono(string userId, bool isCharacter, int page = 1);
         Task<List<UserBlogEntry>> UserBlogs(string username, int page = 1);
         Task<UserBlogDetail> UserBlog(int blogId, bool useWebsiteSession = false);
-        Task<bool> ReplyToBlog(int blogId, string content, string formHash);
-        Task<bool> LikeBlogReply(int blogId, string floorId, string value, string formHash);
+        Task<bool> ReplyToBlog(int blogId, string content, string formHash, BlogReplyEntry reply = null);
+        Task<bool> LikeBlogReply(int blogId, string mainId, string relatedId, int likeType, string value, string formHash);
         Task<List<Watching>> Watching();
         Task<CollectionE> Collections(SubjectType subjectType);
         Task<CollectionE> Collections(SubjectType subjectType, bool refresh);
@@ -25,6 +25,7 @@ namespace Bangumi.Api.Services
         Task<List<PublicTimelineEntry>> UserTimeline(string username, int page = 1);
         Task<bool> CreateTimelineSay(string content);
         Task<List<PublicTimelineReply>> TimelineReplies(PublicTimelineEntry entry);
+        Task<TimelineStatusDetail> TimelineStatus(string url, bool useWebsiteSession);
         Task<bool> ReplyToTimeline(PublicTimelineEntry entry, string content);
         Task<bool> ReplyToTimeline(PublicTimelineEntry entry, string content, PublicTimelineReply replyTo);
         Task<bool> LikeTimeline(PublicTimelineEntry entry, string value);

@@ -144,12 +144,7 @@ namespace Bangumi.ContentDialogs
                 CommonTags.Add(tag);
             }
             this.InitializeComponent();
-            if ((Application.Current as App)?.UseClassicControls == true)
-            {
-                var buttonStyle = (Style)Resources["ClassicDialogButtonStyle"];
-                PrimaryButtonStyle = buttonStyle;
-                SecondaryButtonStyle = buttonStyle;
-            }
+            Bangumi.Views.TimelineDialogStyle.Apply(this);
             switch (subjectType)
             {
                 case SubjectType.Book:
