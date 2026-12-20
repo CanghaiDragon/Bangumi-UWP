@@ -1,4 +1,8 @@
-﻿using Bangumi.Common;
+using Bangumi.Common;
+using Bangumi.Api;
+using Bangumi.Api.Models;
+using System.Collections.ObjectModel;
+using System.Linq;
 using Bangumi.ViewModels;
 using System;
 using Windows.System;
@@ -18,18 +22,50 @@ namespace Bangumi.Views
     public sealed partial class DetailPage : Page
     {
         public DetailViewModel ViewModel { get; private set; }
+        public ObservableCollection<SubjectRelation> RelatedPreview { get; } = new ObservableCollection<SubjectRelation>();
+        private int _relationsGeneration;
 
         public DetailPage()
         {
             this.InitializeComponent();
         }
 
-        protected override void OnNavigatedTo(NavigationEventArgs e)
+        protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
             if (MainPage.RootPage?.IsRightContentFrame(Frame) != true)
                 MainPage.RootPage?.SelectPlaceholderItem("详情");
             ViewModel = e.Parameter as DetailViewModel;
+            var generation = ++_relationsGeneration;
+            RelatedPreview.Clear();
+            var subjectId = ViewModel?.SubjectId;
+            if (string.IsNullOrWhiteSpace(subjectId)) { RelationsStatusText.Text = "无法读取条目编号"; return; }
+            RelationsStatusText.Text = "正在加载关联条目…";
+            try
+            {
+                var items = await BangumiApi.BgmApi.SubjectRelations(subjectId);
+                if (generation != _relationsGeneration) return;
+                foreach (var item in items.Take(5)) RelatedPreview.Add(item);
+                RelationsStatusText.Text = items.Count == 0 ? "暂无关联条目" : string.Empty;
+            }
+            catch (Exception ex)
+            {
+                if (generation != _relationsGeneration) return;
+                RelationsStatusText.Text = "关联条目加载失败，可进入全部关联页面重试";
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.Relations] PREVIEW_FAILED type={ex.GetType().Name}");
+            }
+        }
+
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            _relationsGeneration++;
+            base.OnNavigatedFrom(e);
+        }
+
+        private void RelatedSubject_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.DataContext is SubjectRelation subject && subject.Id > 0)
+                MainPage.RootPage?.NavigateToEpisodePage(subject.Id.ToString(), Frame);
         }
 
         private void ShowAllButton_Click(object sender, RoutedEventArgs e)

@@ -195,6 +195,39 @@ namespace Bangumi.Views
             await RunBlogActionAsync(() => ViewModel.ReplyAsync(input.Text, reply), "回复评论失败");
         }
 
+        private async void EditBlogComment_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isActionRunning || !(sender is Button button) || !(button.DataContext is BlogReplyEntry reply) || !reply.CanManage) return;
+            _isActionRunning = true;
+            string original;
+            try { original = await Bangumi.Api.BangumiApi.BgmApi.GetBlogReplyEdit(_blogId, reply); }
+            catch (Exception ex) { NotificationHelper.Notify(ex.Message, NotifyType.Error); return; }
+            finally { _isActionRunning = false; }
+            var input = new TextBox { Text = original, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120 };
+            var content = new StackPanel { Spacing = 8 };
+            content.Children.Add(input);
+            content.Children.Add(BangumiEmoji.CreatePicker(input));
+            var dialog = new ContentDialog { Title = "编辑评论", Content = content, PrimaryButtonText = "保存", CloseButtonText = "取消", XamlRoot = XamlRoot };
+            TimelineDialogStyle.Apply(dialog);
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text)) return;
+            await RunBlogActionAsync(async () => {
+                await Bangumi.Api.BangumiApi.BgmApi.EditBlogReply(_blogId, reply, input.Text, ViewModel.Blog.FormHash);
+                await ViewModel.LoadAsync(_blogId);
+            }, "编辑评论失败");
+        }
+
+        private async void DeleteBlogComment_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isActionRunning || !(sender is Button button) || !(button.DataContext is BlogReplyEntry reply) || !reply.CanManage) return;
+            var dialog = new ContentDialog { Title = "删除评论", Content = "确定删除这条评论吗？", PrimaryButtonText = "删除", CloseButtonText = "取消", XamlRoot = XamlRoot };
+            TimelineDialogStyle.Apply(dialog);
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            await RunBlogActionAsync(async () => {
+                await Bangumi.Api.BangumiApi.BgmApi.DeleteBlogReply(_blogId, reply);
+                await ViewModel.LoadAsync(_blogId);
+            }, "删除评论失败");
+        }
+
         private async void BlogReaction_Click(object sender, RoutedEventArgs e)
         {
             if (!(sender is Button button) || !(button.DataContext is PublicTimelineReaction reaction) || _isActionRunning)

@@ -11,7 +11,7 @@ using Windows.UI.Xaml.Navigation;
 
 namespace Bangumi.Views
 {
-    public sealed class RadioNotificationsPage : Page, IPageStatus
+    public sealed partial class RadioNotificationsPage : Page, IPageStatus
     {
         private readonly ListView _list = new ListView { SelectionMode = ListViewSelectionMode.None };
         private readonly Dictionary<string, string> _friendResults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -25,6 +25,7 @@ namespace Bangumi.Views
 
         public RadioNotificationsPage()
         {
+            InitializeComponent();
             Background = (Brush)Application.Current.Resources["BangumiPageBackgroundBrush"];
             var grid = new Grid { Padding = new Thickness(20) };
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

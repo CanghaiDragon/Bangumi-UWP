@@ -1,4 +1,4 @@
-﻿using Bangumi.Api.Models;
+using Bangumi.Api.Models;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -14,6 +14,7 @@ namespace Bangumi.ViewModels
         public string NameCn { get; set; }
         public string Info { get; set; }
         public string Summary { get; set; }
+        public List<SubjectTag> Tags { get; set; }
         // 角色资料
         public List<Character> Characters { get; set; }
         // 演职资料

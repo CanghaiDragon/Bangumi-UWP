@@ -21,7 +21,7 @@
     <AppxPackageSigningEnabled>True</AppxPackageSigningEnabled>
     <LangVersion>latest</LangVersion>
     <GenerateAppInstallerFile>False</GenerateAppInstallerFile>
-    <PackageCertificateKeyFile>Bangumi_TemporaryKey.pfx</PackageCertificateKeyFile>
+    <PackageCertificateKeyFile>AppPackages\Bangumi_TemporaryKey.pfx</PackageCertificateKeyFile>
     <AppxPackageSigningTimestampDigestAlgorithm>SHA256</AppxPackageSigningTimestampDigestAlgorithm>
     <AppxAutoIncrementPackageRevision>False</AppxAutoIncrementPackageRevision>
     <GenerateTestArtifacts>True</GenerateTestArtifacts>
@@ -135,6 +135,7 @@
       <DependentUpon>InAppNotification.xaml</DependentUpon>
     </Compile>
     <Compile Include="Controls\ItemsStretchWrapGrid.cs" />
+    <Compile Include="Controls\EpisodeDetailsPreview.cs" />
     <Compile Include="Controls\BangumiEmoji.cs" />
     <Compile Include="Controls\BangumiImageEx.cs" />
     <Compile Include="Controls\PageShareBar.cs" />
@@ -217,8 +218,12 @@
       <DependentUpon>EpisodePage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Views\IPageStatus.cs" />
-    <Compile Include="Views\RadioNotificationsPage.cs" />
-    <Compile Include="Views\TimelineStatusPage.cs" />
+    <Compile Include="Views\RadioNotificationsPage.cs">
+      <DependentUpon>RadioNotificationsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Views\TimelineStatusPage.cs">
+      <DependentUpon>TimelineStatusPage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Networking\RadioNotificationService.cs" />
     <Compile Include="Views\LoginPage.xaml.cs">
       <DependentUpon>LoginPage.xaml</DependentUpon>
@@ -407,6 +412,14 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Views\UserTimelinePage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\RadioNotificationsPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Views\TimelineStatusPage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

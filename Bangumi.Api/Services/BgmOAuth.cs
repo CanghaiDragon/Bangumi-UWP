@@ -197,7 +197,7 @@ namespace Bangumi.Api.Services
                 }
                 catch (Exception e)
                 {
-                    DebugOutput.WriteLine($"[OAuth.Token] EXCHANGE_ATTEMPT_FAILED attempt={i + 1} type={e.GetType().Name}");
+                    DebugOutput.WriteLine($"[OAuth.Token] EXCHANGE_ATTEMPT_FAILED attempt={i + 1} type={e.GetType().Name} hresult=0x{e.HResult:X8} inner_type={e.InnerException?.GetType().Name ?? "none"} inner_hresult=0x{(e.InnerException?.HResult ?? 0):X8}");
                     await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
                     if (i + 1 >= RetryCount)
                     {

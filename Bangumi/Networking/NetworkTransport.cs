@@ -373,12 +373,22 @@ namespace Bangumi.Networking
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
             if (request.Uri == null) throw new ArgumentException("A request URI is required.", nameof(request));
+            var logLogin = request.DiagnosticId?.StartsWith("web-login:", StringComparison.Ordinal) == true;
+            if (logLogin) Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.WebLogin.System] phase=create request={request.DiagnosticId}");
             var filter = new HttpBaseProtocolFilter { AllowAutoRedirect = false, AutomaticDecompression = false };
+            if (logLogin)
+            {
+                // The login flow supplies Cookie headers and consumes Set-Cookie itself.
+                // Keep the WinRT cookie jar from also modifying that login session.
+                filter.CookieUsageBehavior = HttpCookieUsageBehavior.NoCookies;
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.WebLogin.System] cookies=manual request={request.DiagnosticId}");
+            }
             filter.CacheControl.ReadBehavior = HttpCacheReadBehavior.NoCache;
             filter.CacheControl.WriteBehavior = HttpCacheWriteBehavior.NoCache;
             using (var client = new HttpClient(filter))
             using (var message = new HttpRequestMessage(new HttpMethod(request.Method ?? "GET"), request.Uri))
             {
+                if (logLogin) Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.WebLogin.System] phase=headers request={request.DiagnosticId}");
                 string contentType = null;
                 foreach (var pair in request.Headers ?? new Dictionary<string, string>())
                 {
@@ -414,6 +424,7 @@ namespace Bangumi.Networking
                         throw new ArgumentException("Invalid request header: Content-Type", nameof(request));
                 }
 
+                if (logLogin) Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.WebLogin.System] phase=send request={request.DiagnosticId}");
                 var timeoutTask = request.Timeout > TimeSpan.Zero ? Task.Delay(request.Timeout) : Task.Delay(Timeout.Infinite);
                 var sendTask = client.SendRequestAsync(message, HttpCompletionOption.ResponseContentRead).AsTask(cancellationToken);
                 var completed = await Task.WhenAny(sendTask, timeoutTask).ConfigureAwait(false);
@@ -425,11 +436,13 @@ namespace Bangumi.Networking
                 }
                 using (var response = await sendTask.ConfigureAwait(false))
                 {
+                    if (logLogin) Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.WebLogin.System] phase=read_response request={request.DiagnosticId} status={(int)response.StatusCode}");
                     var content = await response.Content.ReadAsBufferAsync().AsTask(cancellationToken).ConfigureAwait(false);
                     var bytes = BufferToBytes(content);
                     var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var pair in response.Headers) headers[pair.Key] = pair.Value;
                     foreach (var pair in response.Content.Headers) headers[pair.Key] = pair.Value;
+                    if (logLogin) Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.WebLogin.System] phase=complete request={request.DiagnosticId}");
                     return new NetworkResponse { StatusCode = (int)response.StatusCode, Headers = headers, Body = bytes };
                 }
             }

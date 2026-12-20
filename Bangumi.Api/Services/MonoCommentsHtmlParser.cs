@@ -50,8 +50,9 @@ namespace Bangumi.Api.Services
             var action = ExtractClass(html, "action");
             var time = Regex.Match(action, @"<small\b[^>]*>(?<text>[\s\S]*?)</small\s*>", RegexOptions.IgnoreCase).Groups["text"].Value;
             var content = ExtractClass(html, sub ? "cmt_sub_content" : "message");
-            var post = Regex.Match(html, @"\bid\s*=\s*['""]post_(?<id>\d+)", RegexOptions.IgnoreCase);
-            return new MonoComment { Id = post.Groups["id"].Value, UserId = WebUtility.HtmlDecode(userId),
+            var post = Regex.Match(html, @"\bid\s*=\s*['""](?:post|reply)_(?<id>\d+)", RegexOptions.IgnoreCase);
+            var erase = Regex.Match(html, @"<a\b(?=[^>]*\bclass\s*=\s*['""][^'""]*\berase_post\b)(?=[^>]*\bhref\s*=\s*['""](?<url>[^'""]+)['""])[^>]*>", RegexOptions.IgnoreCase);
+            return new MonoComment { Id = post.Groups["id"].Value, DeleteUrl = WebUtility.HtmlDecode(erase.Groups["url"].Value), UserId = WebUtility.HtmlDecode(userId),
                 UserName = Plain(user.Groups["name"].Value), AvatarUrl = avatarUrl, Time = Plain(time), Content = Plain(content) };
         }
 

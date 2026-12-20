@@ -26,10 +26,12 @@
                                FontSize="20" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind common:Converters.StringOneOrTwo(Subject.NameCn, Subject.Name)}"/>
                     <TextBlock Text="{x:Bind Subject.Name}" Foreground="Gray" FontSize="16" TextTrimming="CharacterEllipsis"
                                Visibility="{x:Bind common:Converters.CollapsedIfNullOrEmpty(Subject.NameCn)}"/>
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                        <RatingControl Value="{x:Bind CollectionRatingStars}" MaxRating="5" IsReadOnly="True" IsClearEnabled="False"
-                                       Visibility="{x:Bind common:Converters.CollapsedIfZero(CollectionRating)}"/>
-                        <TextBlock Text="未评分" Foreground="{StaticResource BangumiPinkBrush}"
+                    <StackPanel Orientation="Horizontal">
+                        <Viewbox Width="100" Height="24" Margin="0,0,8,0" Stretch="Uniform"
+                                 Visibility="{x:Bind common:Converters.CollapsedIfZero(CollectionRating)}">
+                            <RatingControl Value="{x:Bind CollectionRatingStars}" MaxRating="5" IsReadOnly="True" IsClearEnabled="False"/>
+                        </Viewbox>
+                        <TextBlock Text="未评分" Margin="0,0,8,0" Foreground="{StaticResource BangumiPinkBrush}"
                                    Visibility="{x:Bind common:Converters.CollapsedIfNotZero(CollectionRating)}"/>
                         <TextBlock Text="{x:Bind CollectionUpdatedAtText}" Foreground="Gray"/>
                     </StackPanel>

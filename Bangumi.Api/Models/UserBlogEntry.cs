@@ -45,6 +45,8 @@ namespace Bangumi.Api.Models
         public string Time { get; set; }
         public string Content { get; set; }
         public bool CanInteract { get; set; }
+        public string DeleteUrl { get; set; }
+        public bool CanManage { get; set; }
         public bool CanReact { get; set; }
         public string LikeMainId { get; set; }
         public string LikeRelatedId { get; set; }

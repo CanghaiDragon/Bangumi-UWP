@@ -1,4 +1,4 @@
-﻿using Bangumi.Api;
+using Bangumi.Api;
 using Bangumi.Common;
 using Bangumi.ContentDialogs;
 using Bangumi.Controls;
@@ -74,6 +74,11 @@ namespace Bangumi.ViewModels
 
         public string PackageName => string.Format("包名：{0}", Package.Current.Id.Name);
         public string InstalledDate => string.Format("安装时间：{0}", Package.Current.InstalledDate.ToLocalTime().DateTime);
+
+        public bool EpisodeShowInfo { get => SettingHelper.EpisodeShowInfo; set { SettingHelper.EpisodeShowInfo = value; OnPropertyChanged(); } }
+        public bool EpisodeShowSummary { get => SettingHelper.EpisodeShowSummary; set { SettingHelper.EpisodeShowSummary = value; OnPropertyChanged(); } }
+        public bool EpisodeShowCharacters { get => SettingHelper.EpisodeShowCharacters; set { SettingHelper.EpisodeShowCharacters = value; OnPropertyChanged(); } }
+        public bool EpisodeShowRelations { get => SettingHelper.EpisodeShowRelations; set { SettingHelper.EpisodeShowRelations = value; OnPropertyChanged(); } }
 
         public bool EpsBatch
         {

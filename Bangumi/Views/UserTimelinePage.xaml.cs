@@ -237,6 +237,19 @@ namespace Bangumi.Views
             }
         }
 
+        private async void TimelineDeleteButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isTimelineActionRunning || !(sender is Button button) || !(button.DataContext is PublicTimelineEntry entry) || !entry.CanDelete) return;
+            var dialog = new ContentDialog { Title = "删除动态", Content = "确定删除这条时间胶囊动态吗？",
+                PrimaryButtonText = "删除", CloseButtonText = "取消", XamlRoot = XamlRoot };
+            TimelineDialogStyle.Apply(dialog);
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            _isTimelineActionRunning = true;
+            try { await BangumiApi.BgmApi.DeleteTimeline(entry); await LoadTimelineAsync(true); }
+            catch (Exception ex) { await ShowTimelineNoticeAsync(ex.Message, "删除动态失败"); }
+            finally { _isTimelineActionRunning = false; }
+        }
+
         private async void TimelineReplyButton_Click(object sender, RoutedEventArgs e)
         {
             if (!(sender is Button button) || !(button.DataContext is PublicTimelineEntry entry) || !entry.CanReply) return;

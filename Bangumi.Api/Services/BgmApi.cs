@@ -385,6 +385,13 @@ namespace Bangumi.Api.Services
                 ? await GetAuthenticatedHtmlAsync(uri, logPrefix)
                 : await GetPublicHtmlAsync(uri, logPrefix);
             var entries = PublicTimelineHtmlParser.Parse(html, page, scope == PublicTimelineScope.Self, out var reactionDiagnostics);
+            if (loggedInScope)
+            {
+                var current = await GetCurrentUserForManagementAsync();
+                foreach (var entry in entries)
+                    entry.CanDelete = IsSiteActionUrl(entry.DeleteUrl) &&
+                        (current != null && (scope == PublicTimelineScope.Self || IsCurrentUser(entry.AuthorUserId, current)));
+            }
 #if BANGUMI_DEBUG_OUTPUT
             var avatarVisible = entries.Where(entry => entry.ShowAvatar).ToList();
             var avatarValid = avatarVisible.Count(entry => Uri.TryCreate(entry.AvatarUrl, UriKind.Absolute, out var imageUri) &&
@@ -419,6 +426,12 @@ namespace Bangumi.Api.Services
                 ? await GetAuthenticatedHtmlAsync(uri, "Timeline.User")
                 : await GetPublicHtmlAsync(uri, "Timeline.User");
             var entries = PublicTimelineHtmlParser.Parse(html, page, true, out var diagnostics);
+            if (_bgmOAuth.IsLogin)
+            {
+                var current = await GetCurrentUserForManagementAsync();
+                if (IsCurrentUser(username, current))
+                    foreach (var entry in entries) entry.CanDelete = IsSiteActionUrl(entry.DeleteUrl);
+            }
             Bangumi.Api.Common.DebugOutput.WriteLine($"[Timeline.User] PARSED page={page} entries={entries.Count} {diagnostics}");
             return entries;
         }
@@ -602,6 +615,28 @@ namespace Bangumi.Api.Services
             return true;
         }
 
+        private static void ValidateCommentActionResponse(ApiTransportResponse response, string failureMessage)
+        {
+            if (response?.StatusCode != 302 && response?.StatusCode != 303)
+            {
+                ValidateTimelineActionResponse(response, failureMessage);
+                return;
+            }
+
+            var location = response.Headers?.FirstOrDefault(header =>
+                string.Equals(header.Key, "Location", StringComparison.OrdinalIgnoreCase)).Value;
+            if (string.IsNullOrWhiteSpace(location) ||
+                !Uri.TryCreate(new Uri("https://bgm.tv/"), location, out var target) ||
+                target.Scheme != Uri.UriSchemeHttps ||
+                !string.Equals(target.Host, "bgm.tv", StringComparison.OrdinalIgnoreCase) ||
+                !string.IsNullOrEmpty(target.UserInfo))
+                throw new InvalidOperationException("服务器返回了无法确认的跳转，请刷新页面检查操作结果。");
+
+            if (target.AbsolutePath.StartsWith("/login", StringComparison.OrdinalIgnoreCase) ||
+                target.AbsolutePath.StartsWith("/oauth", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("网站登录会话可能已失效，请重新登录后检查操作结果。");
+        }
+
         public async Task<List<UserMonoItem>> UserMono(string userId, bool isCharacter, int page = 1)
         {
             if (string.IsNullOrWhiteSpace(userId)) throw new ArgumentException("A user identifier is required.", nameof(userId));
@@ -655,8 +690,10 @@ namespace Bangumi.Api.Services
                 foreach (var reaction in detail.ArticleReaction.Reactions)
                     reaction.CanInteract = detail.ArticleReaction.CanReact;
             }
+            var currentUser = useWebsiteSession && _bgmOAuth.IsLogin ? await GetCurrentUserForManagementAsync() : null;
             foreach (var reply in detail.Replies)
             {
+                reply.CanManage = IsCurrentUser(reply.UserId, currentUser) && IsSiteActionUrl(reply.DeleteUrl) && long.TryParse(reply.Id, out var ownPostId) && ownPostId > 0;
                 reply.CanInteract = useWebsiteSession;
                 reply.CanReply = useWebsiteSession && reply.CanReply;
                 foreach (var reaction in reply.Reactions)
@@ -664,6 +701,89 @@ namespace Bangumi.Api.Services
                 reply.CanReact = useWebsiteSession && reply.CanReact;
             }
             return detail;
+        }
+
+        private async Task<User> GetCurrentUserForManagementAsync()
+        {
+            if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null) return null;
+            try { return await User(); }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Content.Manage] USER_LOOKUP_FAILED type={ex.GetType().Name}");
+                return null;
+            }
+        }
+
+        private static bool IsCurrentUser(string id, User user)
+        {
+            return user != null && !string.IsNullOrWhiteSpace(id) &&
+                (string.Equals(id, user.UserName, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(id, user.Id.ToString(), StringComparison.Ordinal));
+        }
+
+        private static bool IsSiteActionUrl(string url)
+        {
+            return Uri.TryCreate(new Uri("https://bgm.tv/"), url ?? string.Empty, out var uri) &&
+                uri.Scheme == Uri.UriSchemeHttps && uri.Host.Equals("bgm.tv", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(url) && string.IsNullOrEmpty(uri.UserInfo);
+        }
+
+        public async Task<bool> DeleteTimeline(PublicTimelineEntry entry)
+        {
+            if (!_bgmOAuth.IsLogin || entry == null || !entry.CanDelete || !IsSiteActionUrl(entry.DeleteUrl))
+                throw new InvalidOperationException("没有可用的动态删除入口。");
+            var uri = new Uri(entry.DeleteUrl + (entry.DeleteUrl.Contains("?") ? "&" : "?") + "ajax=1");
+            var response = await SendAuthenticatedTimelineActionAsync(uri, "POST", null, "https://bgm.tv/timeline", "Timeline.Delete");
+            ValidateTimelineActionResponse(response, "动态删除失败。");
+            var body = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+            if (!Regex.IsMatch(body, "\"status\"\\s*:\\s*\"ok\"", RegexOptions.IgnoreCase))
+                throw new InvalidOperationException("服务器未确认动态已删除，请刷新后检查。");
+            return true;
+        }
+
+        private async Task<BlogReplyEntry> GetOwnBlogReplyAsync(int blogId, BlogReplyEntry reply)
+        {
+            if (reply == null || !reply.CanManage) throw new InvalidOperationException("没有可用的评论管理入口。");
+            var detail = await UserBlog(blogId, true);
+            var current = detail.Replies.FirstOrDefault(item => item.Id == reply.Id && item.CanManage);
+            if (current == null) throw new InvalidOperationException("评论已不存在，或当前账号无法操作该评论。");
+            return current;
+        }
+
+        public async Task<string> GetBlogReplyEdit(int blogId, BlogReplyEntry reply)
+        {
+            var own = await GetOwnBlogReplyAsync(blogId, reply);
+            var uri = new Uri("https://bgm.tv/blog/reply/edit/" + own.Id);
+            var html = await GetAuthenticatedHtmlAsync(uri, "UserBlog.EditForm");
+            var form = Regex.Match(html, @"<form\b(?=[^>]*\bid\s*=\s*['""]ModifyReplyForm['""])[^>]*>[\s\S]*?</form\s*>", RegexOptions.IgnoreCase).Value;
+            var content = Regex.Match(form, @"<textarea\b(?=[^>]*(?:\bid|\bname)\s*=\s*['""]content['""])[^>]*>(?<text>[\s\S]*?)</textarea\s*>", RegexOptions.IgnoreCase);
+            if (!content.Success) throw new InvalidOperationException("网站未提供编辑表单，该评论可能已不允许修改。");
+            return WebUtility.HtmlDecode(content.Groups["text"].Value);
+        }
+
+        public async Task<bool> EditBlogReply(int blogId, BlogReplyEntry reply, string content, string formHash)
+        {
+            var own = await GetOwnBlogReplyAsync(blogId, reply);
+            if (string.IsNullOrWhiteSpace(content)) throw new ArgumentException("评论内容不能为空。", nameof(content));
+            formHash = await EnsureBlogFormHashAsync(blogId, formHash);
+            var body = await EncodeFormAsync(new[] { new KeyValuePair<string, string>("content", content),
+                new KeyValuePair<string, string>("formhash", formHash), new KeyValuePair<string, string>("submit", "改好了") });
+            var response = await SendAuthenticatedTimelineActionAsync(new Uri("https://bgm.tv/blog/reply/edit/" + own.Id), "POST", body,
+                "https://bgm.tv/blog/" + blogId, "UserBlog.Edit");
+            ValidateCommentActionResponse(response, "评论编辑失败。");
+            return true;
+        }
+
+        public async Task<bool> DeleteBlogReply(int blogId, BlogReplyEntry reply)
+        {
+            var own = await GetOwnBlogReplyAsync(blogId, reply);
+            var uri = new Uri(new Uri("https://bgm.tv/"), own.DeleteUrl);
+            var response = await SendAuthenticatedTimelineActionAsync(uri, "GET", null, "https://bgm.tv/blog/" + blogId, "UserBlog.Delete");
+            ValidateCommentActionResponse(response, "评论删除失败。");
+            var refreshed = await UserBlog(blogId, true);
+            if (refreshed.Replies.Any(item => item.Id == own.Id))
+                throw new InvalidOperationException("服务器未确认评论已删除，请刷新后检查。");
+            return true;
         }
 
         public async Task<bool> ReplyToBlog(int blogId, string content, string formHash, BlogReplyEntry reply = null)
@@ -1118,8 +1238,87 @@ namespace Bangumi.Api.Services
             }
             else html = await GetPublicHtmlAsync(uri, "Mono.Comments");
             var comments = MonoCommentsHtmlParser.Parse(html);
+            if (_bgmOAuth.IsLogin)
+            {
+                var current = await GetCurrentUserForManagementAsync();
+                foreach (var comment in comments.SelectMany(item => new[] { item }.Concat(item.Replies)))
+                    comment.CanManage = IsCurrentUser(comment.UserId, current) && IsSiteActionUrl(comment.DeleteUrl) && long.TryParse(comment.Id, out var postId) && postId > 0;
+            }
             Bangumi.Api.Common.DebugOutput.WriteLine($"[Mono.Comments] PARSED count={comments.Count}");
             return comments;
+        }
+
+        private async Task<MonoComment> GetOwnMonoCommentAsync(int id, bool isCharacter, MonoComment comment)
+        {
+            if (comment == null || !comment.CanManage) throw new InvalidOperationException("没有可用的评论管理入口。");
+            var items = await MonoComments(id, isCharacter);
+            var own = items.SelectMany(item => new[] { item }.Concat(item.Replies)).FirstOrDefault(item => item.Id == comment.Id && item.CanManage);
+            if (own == null) throw new InvalidOperationException("评论已不存在，或当前账号无法操作该评论。");
+            return own;
+        }
+
+        public async Task<string> GetMonoCommentEdit(int id, bool isCharacter, MonoComment comment)
+        {
+            var own = await GetOwnMonoCommentAsync(id, isCharacter, comment);
+            var uri = new Uri("https://bgm.tv/" + (isCharacter ? "character" : "person") + "/edit_reply/" + own.Id);
+            var html = await GetAuthenticatedHtmlAsync(uri, "Mono.EditForm");
+            var form = Regex.Match(html, @"<form\b(?=[^>]*\bid\s*=\s*['""]ModifyReplyForm['""])[^>]*>[\s\S]*?</form\s*>", RegexOptions.IgnoreCase).Value;
+            var content = Regex.Match(form, @"<textarea\b(?=[^>]*(?:\bid|\bname)\s*=\s*['""]content['""])[^>]*>(?<text>[\s\S]*?)</textarea\s*>", RegexOptions.IgnoreCase);
+            if (!content.Success) throw new InvalidOperationException("网站未提供编辑表单，该评论可能已不允许修改。");
+            return WebUtility.HtmlDecode(content.Groups["text"].Value);
+        }
+
+        public async Task<bool> EditMonoComment(int id, bool isCharacter, MonoComment comment, string content)
+        {
+            var own = await GetOwnMonoCommentAsync(id, isCharacter, comment);
+            if (string.IsNullOrWhiteSpace(content)) throw new ArgumentException("评论内容不能为空。", nameof(content));
+            var pageUrl = "https://bgm.tv/" + (isCharacter ? "character/" : "person/") + id;
+            var html = await GetAuthenticatedHtmlAsync(new Uri(pageUrl), "Mono.EditFormHash");
+            var hash = PublicTimelineHtmlParser.ParseFormHash(html);
+            if (string.IsNullOrWhiteSpace(hash)) throw new InvalidOperationException("网页未提供操作凭证，请重新登录后重试。");
+            var body = await EncodeFormAsync(new[] { new KeyValuePair<string, string>("content", content), new KeyValuePair<string, string>("formhash", hash), new KeyValuePair<string, string>("submit", "改好了") });
+            var response = await SendAuthenticatedTimelineActionAsync(new Uri("https://bgm.tv/" + (isCharacter ? "character" : "person") + "/edit_reply/" + own.Id), "POST", body, pageUrl, "Mono.Edit");
+            ValidateCommentActionResponse(response, "评论编辑失败。");
+            return true;
+        }
+
+        public async Task<bool> DeleteMonoComment(int id, bool isCharacter, MonoComment comment)
+        {
+            var own = await GetOwnMonoCommentAsync(id, isCharacter, comment);
+            var pageUrl = "https://bgm.tv/" + (isCharacter ? "character/" : "person/") + id;
+            var response = await SendAuthenticatedTimelineActionAsync(new Uri(new Uri("https://bgm.tv/"), own.DeleteUrl), "GET", null, pageUrl, "Mono.Delete");
+            ValidateCommentActionResponse(response, "评论删除失败。");
+            var refreshed = await MonoComments(id, isCharacter);
+            if (refreshed.SelectMany(item => new[] { item }.Concat(item.Replies)).Any(item => item.Id == own.Id))
+                throw new InvalidOperationException("服务器未确认评论已删除，请刷新后检查。");
+            return true;
+        }
+
+        public async Task<List<SubjectRelation>> SubjectRelations(string subjectId)
+        {
+            if (!long.TryParse(subjectId, out var id) || id <= 0)
+                throw new ArgumentException("条目编号无效。", nameof(subjectId));
+            var uri = new Uri($"{HOST}/v0/subjects/{id}/subjects");
+            List<SubjectRelation> items;
+            if (_bgmOAuth.IsLogin)
+            {
+                try { items = await GetAuthenticatedApiJsonAsync<List<SubjectRelation>>(uri, "Subject.Relations"); }
+                catch (BgmTokenRefreshedException)
+                {
+                    items = await GetAuthenticatedApiJsonAsync<List<SubjectRelation>>(uri, "Subject.Relations");
+                }
+            }
+            else items = await GetPublicJsonAsync<List<SubjectRelation>>(uri, "Subject.Relations");
+            items = items ?? new List<SubjectRelation>();
+            foreach (var item in items)
+            {
+                if (item == null) continue;
+                item.Name = System.Net.WebUtility.HtmlDecode(item.Name);
+                item.NameCn = System.Net.WebUtility.HtmlDecode(item.NameCn);
+                item.Relation = System.Net.WebUtility.HtmlDecode(item.Relation);
+                item.Images?.ConvertImageHttpToHttps();
+            }
+            return items.Where(item => item != null && item.Id > 0).ToList();
         }
 
         public async Task<List<Character>> SubjectCharacters(string subjectId)

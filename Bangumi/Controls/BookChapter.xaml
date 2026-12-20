@@ -1,4 +1,4 @@
-﻿<UserControl
+<UserControl
     x:Class="Bangumi.Controls.BookChapter"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -87,7 +87,8 @@
 
         <!-- 书籍条目使用 -->
         <ScrollViewer>
-            <RelativePanel Margin="8,8,16,48">
+            <StackPanel Margin="0,0,0,48">
+            <RelativePanel Margin="8,8,16,0">
                 <local:BangumiImageEx Name="BangumiImage"
                                   IsCacheEnabled="True"
                                   CacheMode="BitmapCache"
@@ -208,6 +209,8 @@
                 </Grid>
 
             </RelativePanel>
+            <ContentControl x:Name="PreviewHost" x:FieldModifier="public" HorizontalContentAlignment="Stretch" Margin="8,0,16,0"/>
+            </StackPanel>
         </ScrollViewer>
     </Grid>
 </UserControl>

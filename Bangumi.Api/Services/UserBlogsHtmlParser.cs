@@ -186,6 +186,7 @@ namespace Bangumi.Api.Services
                 result.Add(new BlogReplyEntry
                 {
                     Id = floorId,
+                    DeleteUrl = GetAttribute(Regex.Match(row, @"<a\b(?=[^>]*\bclass\s*=\s*['""][^'""]*\berase_post\b)[^>]*>", RegexOptions.IgnoreCase).Value, "href"),
                     UserId = WebUtility.HtmlDecode(userId),
                     UserName = Text(nameLink.Success ? nameLink.Value : string.Empty),
                     AvatarUrl = avatarUrl,

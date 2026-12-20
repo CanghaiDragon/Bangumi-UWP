@@ -598,6 +598,7 @@
                                                 Visibility="{x:Bind common:Converters.VisibleIf(CanLike)}"/>
                                         <Button Content="评论" Click="TimelineReplyButton_Click"
                                                 Visibility="{x:Bind common:Converters.VisibleIf(CanReply)}"/>
+                                        <Button Content="删除" Click="TimelineDeleteButton_Click" Visibility="{x:Bind common:Converters.VisibleIf(CanDelete)}"/>
                                     </StackPanel>
                                     <TextBlock Text="{x:Bind TimeText}" FontSize="12"
                                                Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"/>

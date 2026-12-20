@@ -1,4 +1,4 @@
-﻿<Page
+<Page
     x:Class="Bangumi.Views.CollectionPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -109,13 +109,16 @@
                                     Margin="0,2,0,0"
                                     Spacing="3"
                                     Visibility="{x:Bind common:Converters.VisibleIf(ShowCollectionDetails)}">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <RatingControl Value="{x:Bind CollectionRatingStars}"
-                                               MaxRating="5"
-                                               IsReadOnly="True"
-                                               IsClearEnabled="False"
-                                               Visibility="{x:Bind common:Converters.CollapsedIfZero(CollectionRating)}"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Viewbox Width="100" Height="24" Margin="0,0,8,0" Stretch="Uniform"
+                                         Visibility="{x:Bind common:Converters.CollapsedIfZero(CollectionRating)}">
+                                    <RatingControl Value="{x:Bind CollectionRatingStars}"
+                                                   MaxRating="5"
+                                                   IsReadOnly="True"
+                                                   IsClearEnabled="False"/>
+                                </Viewbox>
                                 <TextBlock Text="未评分"
+                                           Margin="0,0,8,0"
                                            Foreground="{StaticResource BangumiPinkBrush}"
                                            VerticalAlignment="Center"
                                            Visibility="{x:Bind common:Converters.CollapsedIfNotZero(CollectionRating)}"/>

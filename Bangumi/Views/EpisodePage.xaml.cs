@@ -1,4 +1,7 @@
-﻿using Bangumi.Helper;
+using Bangumi.Helper;
+using Bangumi.Controls;
+using Bangumi.Api.Models;
+using System.ComponentModel;
 using Bangumi.ViewModels;
 using System;
 using System.Threading.Tasks;
@@ -18,6 +21,8 @@ namespace Bangumi.Views
     public sealed partial class EpisodePage : Page, IPageStatus
     {
         private Windows.UI.Xaml.Controls.Primitives.FlyoutBase _modernShareFlyout;
+        private readonly EpisodeDetailsPreview _detailsPreview = new EpisodeDetailsPreview();
+        private ContentControl _previewHost;
         public EpisodeViewModel ViewModel { get; private set; } = new EpisodeViewModel();
 
         public bool IsLoading => ViewModel.IsLoading;
@@ -34,6 +39,9 @@ namespace Bangumi.Views
         public EpisodePage()
         {
             InitializeComponent();
+            _detailsPreview.ViewModel = ViewModel;
+            ViewModel.PropertyChanged += ViewModel_PropertyChanged;
+            AttachDetailsPreview();
             if ((Application.Current as App)?.UseModernControls == true)
             {
                 // The built-in Flyout property makes AppBarButton reserve space for a chevron.
@@ -49,6 +57,29 @@ namespace Bangumi.Views
                     }
                 }
             }
+        }
+
+        private void ViewModel_PropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(ViewModel.SubjectType)) AttachDetailsPreview();
+        }
+
+        private void AttachDetailsPreview()
+        {
+            ContentControl host;
+            switch (ViewModel.SubjectType)
+            {
+                case SubjectType.Anime:
+                case SubjectType.Real: host = MyAnimeEpisode.PreviewHost; break;
+                case SubjectType.Book: host = MyBookChapter.PreviewHost; break;
+                case SubjectType.Music: host = MyMusicDisk.PreviewHost; break;
+                case SubjectType.Game: host = MyGameSubject.PreviewHost; break;
+                default: host = null; break;
+            }
+            if (ReferenceEquals(host, _previewHost)) return;
+            if (_previewHost != null) _previewHost.Content = null;
+            _previewHost = host;
+            if (_previewHost != null) _previewHost.Content = _detailsPreview;
         }
 
         private void ModernShareButton_Click(object sender, RoutedEventArgs e)

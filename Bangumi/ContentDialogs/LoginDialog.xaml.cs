@@ -154,7 +154,7 @@ namespace Bangumi.ContentDialogs
             catch (Exception ex)
             {
                 SetStatus("登录失败：" + ex.Message);
-                Bangumi.Api.Common.DebugOutput.WriteLine("[Bangumi.WebLogin] FAILURE mode=" + mode + " exception=" + ex.GetType().Name);
+                LogLoginFailure(mode, _loginFlow?.DiagnosticStage ?? "dialog", ex);
             }
             finally
             {
@@ -163,6 +163,26 @@ namespace Bangumi.ContentDialogs
                     cancellation.Dispose();
                     _operationCancellation = null;
                     SetBusy(false);
+                }
+            }
+        }
+
+        [System.Diagnostics.Conditional("BANGUMI_DEBUG_OUTPUT")]
+        private static void LogLoginFailure(string mode, string stage, Exception exception)
+        {
+            var depth = 0;
+            for (var current = exception; current != null && depth < 4; current = current.InnerException, depth++)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Bangumi.WebLogin] FAILURE mode={mode} stage={stage} depth={depth} type={current.GetType().FullName} hresult=0x{current.HResult:X8}");
+                var frames = new System.Diagnostics.StackTrace(current, false).GetFrames();
+                if (frames == null) continue;
+                for (var i = 0; i < frames.Length && i < 12; i++)
+                {
+                    var method = frames[i].GetMethod();
+                    if (method == null) continue;
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Bangumi.WebLogin] FRAME depth={depth} index={i} method={method.DeclaringType?.FullName}.{method.Name}");
                 }
             }
         }

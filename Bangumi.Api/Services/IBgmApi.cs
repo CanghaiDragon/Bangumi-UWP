@@ -24,6 +24,10 @@ namespace Bangumi.Api.Services
         Task<List<PublicTimelineEntry>> PublicTimeline(PublicTimelineScope scope = PublicTimelineScope.All, int page = 1);
         Task<List<PublicTimelineEntry>> UserTimeline(string username, int page = 1);
         Task<bool> CreateTimelineSay(string content);
+        Task<bool> DeleteTimeline(PublicTimelineEntry entry);
+        Task<string> GetBlogReplyEdit(int blogId, BlogReplyEntry reply);
+        Task<bool> EditBlogReply(int blogId, BlogReplyEntry reply, string content, string formHash);
+        Task<bool> DeleteBlogReply(int blogId, BlogReplyEntry reply);
         Task<List<PublicTimelineReply>> TimelineReplies(PublicTimelineEntry entry);
         Task<TimelineStatusDetail> TimelineStatus(string url, bool useWebsiteSession);
         Task<bool> ReplyToTimeline(PublicTimelineEntry entry, string content);
@@ -31,6 +35,7 @@ namespace Bangumi.Api.Services
         Task<bool> LikeTimeline(PublicTimelineEntry entry, string value);
         Task<bool> LikeTimeline(PublicTimelineReaction reaction);
         Task<SubjectLarge> Subject(string subjectId);
+        Task<List<SubjectRelation>> SubjectRelations(string subjectId);
         Task<List<Character>> SubjectCharacters(string subjectId);
         Task<List<Person>> SubjectStaff(string subjectId);
         Task<List<Blog>> SubjectReviews(string subjectId, int page = 1);
@@ -38,6 +43,9 @@ namespace Bangumi.Api.Services
         Task<List<MonoRelatedSubject>> MonoSubjects(int id, bool isCharacter);
         Task<List<MonoRelatedPerson>> MonoPeople(int id, bool isCharacter);
         Task<List<MonoComment>> MonoComments(int id, bool isCharacter);
+        Task<string> GetMonoCommentEdit(int id, bool isCharacter, MonoComment comment);
+        Task<bool> EditMonoComment(int id, bool isCharacter, MonoComment comment, string content);
+        Task<bool> DeleteMonoComment(int id, bool isCharacter, MonoComment comment);
         Task<bool> MonoIsCollected(int id, bool isCharacter);
         Task<bool> SetMonoCollected(int id, bool isCharacter, bool collected);
         Task<SubjectLarge> SubjectEp(string subjectId);

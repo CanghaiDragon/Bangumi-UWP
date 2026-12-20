@@ -1,4 +1,4 @@
-﻿using Bangumi.Api;
+using Bangumi.Api;
 using Bangumi.Api.Common;
 using Bangumi.Api.Models;
 using Bangumi.Common;
@@ -214,7 +214,8 @@ namespace Bangumi.ViewModels
         }
 
         // 详情
-        public DetailViewModel Detail { get; set; }
+        private DetailViewModel _detail;
+        public DetailViewModel Detail { get => _detail; set => Set(ref _detail, value); }
 
         // 收藏状态，评分，吐槽
         private CollectionStatusType? _collectionStatus;
@@ -239,6 +240,7 @@ namespace Bangumi.ViewModels
         public void InitViewModel()
         {
             IsLoading = false;
+            Detail = null;
             ImageSource = string.Empty;
             Name = string.Empty;
             AirDate = string.Empty;
@@ -668,6 +670,7 @@ namespace Bangumi.ViewModels
                 NameCn = subject.NameCn,
                 Summary = subject.Summary,
                 Info = info,
+                Tags = subject.Tags,
                 Characters = subject.Characters,
                 Staffs = subject.Staff,
                 Blogs = subject.Blogs,

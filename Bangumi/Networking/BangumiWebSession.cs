@@ -187,13 +187,22 @@ namespace Bangumi.Networking
 
         public string UserAgent => BrowserUserAgent;
         public byte[] CaptchaImage { get; private set; }
+        public string DiagnosticStage { get; private set; } = "created";
+
+        private void SetDiagnosticStage(string stage)
+        {
+            DiagnosticStage = stage;
+            Bangumi.Api.Common.DebugOutput.WriteLine("[Bangumi.WebLogin] STAGE " + stage);
+        }
 
         public async Task<byte[]> InitializeAsync(CancellationToken cancellationToken)
         {
+            SetDiagnosticStage("prepare_settings");
             var settings = await SendAsync(new Uri(Host + "/settings?uwp_session=" + Guid.NewGuid().ToString("N")), "GET", null, null, "text/html,application/xhtml+xml", cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             MergeCookies(settings);
 
+            SetDiagnosticStage("prepare_login_form");
             var login = await SendAsync(new Uri(Host + "/login?uwp_session=" + Guid.NewGuid().ToString("N")), "GET", null, null, "text/html,application/xhtml+xml", cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             MergeCookies(login);
@@ -205,6 +214,7 @@ namespace Bangumi.Networking
 
         public async Task<byte[]> RefreshCaptchaAsync(CancellationToken cancellationToken)
         {
+            SetDiagnosticStage("captcha");
             var uri = new Uri(Host + "/signup/captcha?uwp_session=" + Guid.NewGuid().ToString("N"));
             var response = await SendAsync(uri, "GET", null, null, "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8", cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
@@ -218,6 +228,7 @@ namespace Bangumi.Networking
 
         public async Task LoginAsync(string email, string password, string captcha, CancellationToken cancellationToken, Action<string> reportStage = null)
         {
+            SetDiagnosticStage("login_validate");
             if (BangumiApi.BgmOAuth.IsLogin)
                 throw new InvalidOperationException("当前已有 OAuth 登录。请先退出登录，再使用此方式完成网站与 API 登录，避免覆盖或混用账号。");
             if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password) || string.IsNullOrWhiteSpace(captcha))
@@ -225,6 +236,7 @@ namespace Bangumi.Networking
             if (string.IsNullOrWhiteSpace(_formHash))
                 throw new InvalidOperationException("请先获取验证码。");
 
+            SetDiagnosticStage("load_saved_session");
             await BangumiWebSession.Current.LoadAsync();
             var previousCookie = BangumiWebSession.Current.Cookie;
             var previousUserAgent = BangumiWebSession.Current.UserAgent;
@@ -240,12 +252,14 @@ namespace Bangumi.Networking
                 ["captcha_challenge_field"] = captcha,
                 ["loginsubmit"] = "登录"
             });
+            SetDiagnosticStage("submit_login");
             var response = await SendAsync(new Uri(Host + "/FollowTheRabbit"), "POST", Encoding.UTF8.GetBytes(payload), Host + "/login", "text/html,application/xhtml+xml", cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             MergeCookies(response);
             if (!_cookies.ContainsKey("chii_auth"))
                 throw new InvalidOperationException(GetLoginFailureMessage(GetBodyText(response)));
 
+            SetDiagnosticStage("verify_web_session");
             var settings = await SendAsync(new Uri(Host + "/settings?uwp_verify=" + Guid.NewGuid().ToString("N")), "GET", null, Host + "/", "text/html,application/xhtml+xml", cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             MergeCookies(settings);
@@ -260,15 +274,18 @@ namespace Bangumi.Networking
             reportStage?.Invoke("OAuth 授权已完成，正在换取 API Token。");
             try
             {
+                SetDiagnosticStage("oauth_token_exchange");
                 EnsureTransportMode();
                 await BangumiApi.BgmOAuth.GetToken(code);
                 // The token exchange API has no cancellation support. Once it succeeds, finish
                 // persisting both credentials so navigation cannot leave a half-login behind.
                 EnsureTransportMode();
+                SetDiagnosticStage("save_web_session");
                 await BangumiWebSession.Current.SaveAsync(BuildCookieHeader(), BrowserUserAgent);
             }
-            catch
+            catch (Exception ex)
             {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.WebLogin] ROLLBACK stage={DiagnosticStage} type={ex.GetType().Name} hresult=0x{ex.HResult:X8}");
                 if (BangumiApi.BgmOAuth.IsLogin) BangumiApi.BgmOAuth.DeleteUserFiles();
                 if (hadPreviousWebSession)
                     await BangumiWebSession.Current.SaveAsync(previousCookie, previousUserAgent);
@@ -276,11 +293,13 @@ namespace Bangumi.Networking
                     await BangumiWebSession.Current.ClearAsync();
                 throw;
             }
+            SetDiagnosticStage("login_complete");
             reportStage?.Invoke("网站 Cookie 和 API Token 均已加密保存。");
         }
 
         private async Task<string> AuthorizeOAuthAsync(CancellationToken cancellationToken)
         {
+            SetDiagnosticStage("oauth_authorize_get");
             var authorizeUrl = new Uri(Bangumi.Api.Services.BgmOAuth.OAuthHOST + "/authorize?client_id=" +
                 Uri.EscapeDataString(BangumiApi.BgmOAuth.ClientId) + "&response_type=code&redirect_uri=" +
                 Uri.EscapeDataString(BangumiApi.BgmOAuth.RedirectUrl) + "&scope=" + Uri.EscapeDataString("read:user write:user write:collection"));
@@ -302,6 +321,7 @@ namespace Bangumi.Networking
                 ["client_id"] = BangumiApi.BgmOAuth.ClientId,
                 ["submit"] = "授权"
             });
+            SetDiagnosticStage("oauth_authorize_post");
             var result = await SendAsync(authorizeUrl, "POST", Encoding.UTF8.GetBytes(payload),
                 authorizeUrl.AbsoluteUri, "text/html,application/xhtml+xml", cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
@@ -370,8 +390,10 @@ namespace Bangumi.Networking
                 Method = method,
                 Headers = headers,
                 Body = body,
-                Timeout = TimeSpan.FromSeconds(25)
+                Timeout = TimeSpan.FromSeconds(25),
+                DiagnosticId = "web-login:" + DiagnosticStage
             }, cancellationToken);
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.WebLogin] RESPONSE stage={DiagnosticStage} status={response.StatusCode}");
             return response;
         }
 

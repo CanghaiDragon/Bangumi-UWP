@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 using Windows.Storage;
 
 namespace Bangumi.Helper
@@ -7,6 +7,20 @@ namespace Bangumi.Helper
     {
         private static readonly ApplicationDataContainer LocalSettings = ApplicationData.Current.LocalSettings;
         public static event System.EventHandler BangumiNetworkModeChanged;
+        public static event System.EventHandler EpisodeDetailsChanged;
+
+        private static void SetEpisodeDetail(bool value, string key)
+        {
+            if (Get(key) == value) return;
+            Set(value, key);
+            EpisodeDetailsChanged?.Invoke(null, System.EventArgs.Empty);
+        }
+
+        public static bool EpisodeShowInfo { get => Get(); set => SetEpisodeDetail(value, nameof(EpisodeShowInfo)); }
+        public static bool EpisodeShowSummary { get => Get(); set => SetEpisodeDetail(value, nameof(EpisodeShowSummary)); }
+        public static bool EpisodeShowCharacters { get => Get(); set => SetEpisodeDetail(value, nameof(EpisodeShowCharacters)); }
+        public static bool EpisodeShowRelations { get => Get(); set => SetEpisodeDetail(value, nameof(EpisodeShowRelations)); }
+
 
         private static bool Get([CallerMemberName]string key = null)
         {

@@ -35,7 +35,8 @@ namespace Bangumi.Views
             base.OnNavigatedTo(e);
             _args = e.Parameter as SubjectRelatedPageArgs;
             if (_args == null || string.IsNullOrWhiteSpace(_args.SubjectId)) return;
-            TitleText.Text = _args.Section == "characters" ? "全部角色" : _args.Section == "staff" ? "全部演职人员" : "全部评论";
+            TitleText.Text = _args.Section == "relations" ? "全部关联" : _args.Section == "characters" ? "全部角色" : _args.Section == "staff" ? "全部演职人员" : "全部评论";
+            RelationsList.Visibility = _args.Section == "relations" ? Visibility.Visible : Visibility.Collapsed;
             CharactersList.Visibility = _args.Section == "characters" ? Visibility.Visible : Visibility.Collapsed;
             StaffList.Visibility = _args.Section == "staff" ? Visibility.Visible : Visibility.Collapsed;
             ReviewsList.Visibility = _args.Section == "reviews" ? Visibility.Visible : Visibility.Collapsed;
@@ -55,7 +56,13 @@ namespace Bangumi.Views
             MainPage.RootPage?.PageStatusChanged();
             try
             {
-                if (_args.Section == "characters")
+                if (_args.Section == "relations")
+                {
+                    var items = await BangumiApi.BgmApi.SubjectRelations(_args.SubjectId);
+                    RelationsList.ItemsSource = items;
+                    StatusText.Text = items.Count == 0 ? "暂无关联条目" : string.Empty;
+                }
+                else if (_args.Section == "characters")
                 {
                     var items = await BangumiApi.BgmApi.SubjectCharacters(_args.SubjectId);
                     CharactersList.ItemsSource = items;
@@ -100,6 +107,12 @@ namespace Bangumi.Views
         }
 
         private async void MoreButton_Click(object sender, RoutedEventArgs e) => await LoadAsync(false);
+
+        private void RelatedSubject_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.DataContext is SubjectRelation subject && subject.Id > 0)
+                MainPage.RootPage?.NavigateToEpisodePage(subject.Id.ToString(), Frame);
+        }
 
         private void MonoItem_Tapped(object sender, TappedRoutedEventArgs e)
         {

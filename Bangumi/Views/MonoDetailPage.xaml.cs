@@ -218,9 +218,21 @@ namespace Bangumi.Views
             }
         }
 
+        private async void EditComment_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.DataContext is MonoComment comment)
+                await MonoCommentActions.EditAsync(this, _args.Id, _args.IsCharacter, comment, LoadCommentsAsync);
+        }
+
+        private async void DeleteComment_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.DataContext is MonoComment comment)
+                await MonoCommentActions.DeleteAsync(this, _args.Id, _args.IsCharacter, comment, LoadCommentsAsync);
+        }
+
         private void MoreComments_Click(object sender, RoutedEventArgs e)
         {
-            if (_comments.Count > 0) Frame.Navigate(typeof(MonoCommentsPage), _comments);
+            if (_comments.Count > 0) Frame.Navigate(typeof(MonoCommentsPage), new MonoCommentsPageArgs { Items = _comments, Id = _args.Id, IsCharacter = _args.IsCharacter });
         }
 
         private static string FormatInfobox(JsonElement infobox)

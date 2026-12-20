@@ -6,6 +6,8 @@ namespace Bangumi.Api.Models
     {
         public string Id { get; set; }
         public string UserId { get; set; }
+        public string DeleteUrl { get; set; }
+        public bool CanManage { get; set; }
         public string UserName { get; set; }
         public string AvatarUrl { get; set; }
         public string Time { get; set; }

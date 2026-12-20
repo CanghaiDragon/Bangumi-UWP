@@ -20,7 +20,7 @@ namespace Bangumi.Views
         public PublicTimelineEntry Entry { get; set; }
     }
 
-    public sealed class TimelineStatusPage : Page, IPageStatus
+    public sealed partial class TimelineStatusPage : Page, IPageStatus
     {
         private readonly StackPanel _content = new StackPanel { Spacing = 12, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Stretch };
         private readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap };
@@ -42,6 +42,7 @@ namespace Bangumi.Views
 
         public TimelineStatusPage()
         {
+            InitializeComponent();
             Background = (Brush)Application.Current.Resources["BangumiPageBackgroundBrush"];
             var root = new Grid { Padding = new Thickness(20) };
             var scroll = new ScrollViewer

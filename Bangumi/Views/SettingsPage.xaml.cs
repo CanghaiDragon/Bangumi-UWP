@@ -1,4 +1,4 @@
-﻿using Bangumi.ViewModels;
+using Bangumi.ViewModels;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Navigation;
@@ -34,9 +34,7 @@ namespace Bangumi.Views
         private async void ShowNsfwSubject_Toggled(object sender, RoutedEventArgs e)
         {
             if (sender is ToggleSwitch toggle && ViewModel.IsNsfwPreferenceControlEnabled)
-            {
                 await ViewModel.SaveShowNsfwSubjectAsync(toggle.IsOn);
-            }
         }
 
         private async void DynamicTiles_Toggled(object sender, RoutedEventArgs e)

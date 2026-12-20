@@ -8,6 +8,9 @@ namespace Bangumi.Api.Models
     {
         public string Id { get; set; }
         public string TimelineId { get; set; }
+        public string DeleteUrl { get; set; }
+        public string AuthorUserId { get; set; }
+        public bool CanDelete { get; set; }
         public string LikeMainId { get; set; }
         public string LikeRelatedId { get; set; }
         public int LikeType { get; set; } = 40;

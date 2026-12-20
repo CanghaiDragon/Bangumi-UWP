@@ -53,6 +53,8 @@
                     </ItemsControl>
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button Content="回复" Click="ReplyToBlogComment_Click" IsEnabled="{x:Bind CanReply}" />
+                        <Button Content="编辑" Click="EditBlogComment_Click" Visibility="{x:Bind common:Converters.VisibleIf(CanManage)}" />
+                        <Button Content="删除" Click="DeleteBlogComment_Click" Visibility="{x:Bind common:Converters.VisibleIf(CanManage)}" />
                         <Button Content="表情" Tag="{x:Bind Id}" Click="AddBlogReaction_Click" IsEnabled="{x:Bind CanReact}" />
                     </StackPanel>
                 </StackPanel>

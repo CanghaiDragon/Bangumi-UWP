@@ -311,6 +311,8 @@ namespace Bangumi.Api.Services
                 {
                     Id = $"{page}|{rowId}",
                     TimelineId = rowId,
+                    AuthorUserId = authorUserId,
+                    DeleteUrl = NormalizeSiteUrl(GetAttribute(ExtractElementByClass(row, "tml_del"), "href")),
                     LikeMainId = likeMainId,
                     LikeRelatedId = likeRelatedId,
                     LikeType = likeType,

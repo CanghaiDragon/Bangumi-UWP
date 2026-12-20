@@ -6,6 +6,22 @@
     Background="{ThemeResource BangumiPageBackgroundBrush}">
     <Page.Resources>
         <ResourceDictionary>
+            <DataTemplate x:Key="SubjectRelationTemplate" x:DataType="data:SubjectRelation">
+                <Button Click="RelatedSubject_Click" Background="Transparent" BorderThickness="0"
+                        Padding="5" HorizontalContentAlignment="Stretch">
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="55"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <appcontrols:BangumiImageEx Width="55" Height="72" Source="{x:Bind Image}"
+                            ForceSelectedTransport="True" IsCacheEnabled="True" Stretch="UniformToFill"
+                            PlaceholderSource="ms-appx:///Assets/resource/akkarin.jpg"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                            <TextBlock Text="{x:Bind DisplayName}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{x:Bind Relation}" TextTrimming="CharacterEllipsis" Opacity="0.7"/>
+                        </StackPanel>
+                    </Grid>
+                </Button>
+            </DataTemplate>
+
             <DataTemplate x:Name="CrtTemplate" x:DataType="data:Character">
                 <RelativePanel DataContext="{x:Bind Id}" Tag="character"
                                Tapped="MonoItem_Tapped"
@@ -154,6 +170,7 @@
             <ProgressRing x:Name="LoadingRing" Width="24" Height="24" IsActive="False"/>
             <TextBlock x:Name="StatusText" VerticalAlignment="Center"/>
         </StackPanel>
+        <ListView x:Name="RelationsList" Grid.Row="1" Visibility="Collapsed" ItemTemplate="{StaticResource SubjectRelationTemplate}" SelectionMode="None" HorizontalContentAlignment="Stretch"/>
         <ListView x:Name="CharactersList" Grid.Row="1" Visibility="Collapsed" ItemTemplate="{StaticResource CrtTemplate}" SelectionMode="None" HorizontalContentAlignment="Stretch"/>
         <ListView x:Name="StaffList" Grid.Row="1" Visibility="Collapsed" ItemTemplate="{StaticResource StaffTemplate}" SelectionMode="None"/>
         <ListView x:Name="ReviewsList" Grid.Row="1" Visibility="Collapsed" ItemTemplate="{StaticResource BlogTemplate}" SelectionMode="None"/>
