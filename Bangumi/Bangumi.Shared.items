@@ -1,0 +1,635 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Compile Include="$(BangumiSourcePrefix)App.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">App.xaml.cs</Link>
+      <DependentUpon>App.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)BackgroundTasks\BackgroundActivity.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">BackgroundTasks\BackgroundActivity.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)BackgroundTasks\ToastBackgroundTask.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">BackgroundTasks\ToastBackgroundTask.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Common\Constants.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Common\Constants.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Common\Converters.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Common\Converters.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Common\ViewModelBase.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Common\ViewModelBase.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ContentDialogs\CollectionEditContentDialog.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ContentDialogs\CollectionEditContentDialog.xaml.cs</Link>
+      <DependentUpon>CollectionEditContentDialog.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ContentDialogs\LoginDialog.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ContentDialogs\LoginDialog.xaml.cs</Link>
+      <DependentUpon>LoginDialog.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ContentDialogs\SitesContentDialog.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ContentDialogs\SitesContentDialog.xaml.cs</Link>
+      <DependentUpon>SitesContentDialog.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\MusicDisk.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\MusicDisk.xaml.cs</Link>
+      <DependentUpon>MusicDisk.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\GameSubject.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\GameSubject.xaml.cs</Link>
+      <DependentUpon>GameSubject.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\BookChapter.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\BookChapter.xaml.cs</Link>
+      <DependentUpon>BookChapter.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\AnimeEpisode.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\AnimeEpisode.xaml.cs</Link>
+      <DependentUpon>AnimeEpisode.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\InAppNotification.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\InAppNotification.xaml.cs</Link>
+      <DependentUpon>InAppNotification.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\ItemsStretchWrapGrid.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\ItemsStretchWrapGrid.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\EpisodeDetailsPreview.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\EpisodeDetailsPreview.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\BangumiEmoji.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\BangumiEmoji.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\BangumiImageEx.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\BangumiImageEx.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\ChartProgressBar.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\ChartProgressBar.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\PageShareBar.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\PageShareBar.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\TitleBar\TitleBarEx.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\TitleBar\TitleBarEx.xaml.cs</Link>
+      <DependentUpon>TitleBarEx.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Controls\RateTemplateDictionary.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\RateTemplateDictionary.xaml.cs</Link>
+      <DependentUpon>RateTemplateDictionary.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Helper\CollectionHelper.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Helper\CollectionHelper.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Helper\EncryptionHelper.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Helper\EncryptionHelper.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Helper\FileSizeHelper.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Helper\FileSizeHelper.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Helper\LiveTileHelper.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Helper\LiveTileHelper.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Helper\NetworkHelper.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Helper\NetworkHelper.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Helper\NotificationHelper.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Helper\NotificationHelper.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Helper\OAuthHelper.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Helper\OAuthHelper.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Helper\SettingHelper.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Helper\SettingHelper.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Helper\Singleton.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Helper\Singleton.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Helper\ToastNotificationHelper.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Helper\ToastNotificationHelper.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)MainPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">MainPage.xaml.cs</Link>
+      <DependentUpon>MainPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Networking\NetworkTransport.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Networking\NetworkTransport.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Networking\BangumiWebSession.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Networking\BangumiWebSession.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ViewModels\CollectionViewModel.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ViewModels\CollectionViewModel.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ViewModels\DetailViewModel.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ViewModels\DetailViewModel.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ViewModels\EpisodeViewModel.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ViewModels\EpisodeViewModel.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ViewModels\ProgressViewModel.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ViewModels\ProgressViewModel.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ViewModels\SearchViewModel.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ViewModels\SearchViewModel.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ViewModels\SettingViewModel.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ViewModels\SettingViewModel.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ViewModels\TimeMachineViewModel.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ViewModels\TimeMachineViewModel.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ViewModels\UserCollectionViewModel.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ViewModels\UserCollectionViewModel.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ViewModels\FriendsViewModel.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ViewModels\FriendsViewModel.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ViewModels\MyBlogsViewModel.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ViewModels\MyBlogsViewModel.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ViewModels\BlogDetailViewModel.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ViewModels\BlogDetailViewModel.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)ViewModels\CalendarViewModel.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ViewModels\CalendarViewModel.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\CollectionPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\CollectionPage.xaml.cs</Link>
+      <DependentUpon>CollectionPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\UserCollectionPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\UserCollectionPage.xaml.cs</Link>
+      <DependentUpon>UserCollectionPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\TimeMachinePage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\TimeMachinePage.xaml.cs</Link>
+      <DependentUpon>TimeMachinePage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\FriendsPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\FriendsPage.xaml.cs</Link>
+      <DependentUpon>FriendsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\MyBlogsPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\MyBlogsPage.xaml.cs</Link>
+      <DependentUpon>MyBlogsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\BlogDetailPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\BlogDetailPage.xaml.cs</Link>
+      <DependentUpon>BlogDetailPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\DetailPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\DetailPage.xaml.cs</Link>
+      <DependentUpon>DetailPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\SubjectRelatedPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\SubjectRelatedPage.xaml.cs</Link>
+      <DependentUpon>SubjectRelatedPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\MonoDetailPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\MonoDetailPage.xaml.cs</Link>
+      <DependentUpon>MonoDetailPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\MonoCharactersPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\MonoCharactersPage.xaml.cs</Link>
+      <DependentUpon>MonoCharactersPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\MonoSubjectsPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\MonoSubjectsPage.xaml.cs</Link>
+      <DependentUpon>MonoSubjectsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\MonoCommentsPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\MonoCommentsPage.xaml.cs</Link>
+      <DependentUpon>MonoCommentsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\MyMonoPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\MyMonoPage.xaml.cs</Link>
+      <DependentUpon>MyMonoPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\UserTimelinePage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\UserTimelinePage.xaml.cs</Link>
+      <DependentUpon>UserTimelinePage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\EpisodePage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\EpisodePage.xaml.cs</Link>
+      <DependentUpon>EpisodePage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\IPageStatus.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\IPageStatus.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\RadioNotificationsPage.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\RadioNotificationsPage.cs</Link>
+      <DependentUpon>RadioNotificationsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\TimelineStatusPage.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\TimelineStatusPage.cs</Link>
+      <DependentUpon>TimelineStatusPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Networking\RadioNotificationService.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Networking\RadioNotificationService.cs</Link>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\LoginPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\LoginPage.xaml.cs</Link>
+      <DependentUpon>LoginPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\ProgressPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\ProgressPage.xaml.cs</Link>
+      <DependentUpon>ProgressPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\SearchPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\SearchPage.xaml.cs</Link>
+      <DependentUpon>SearchPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\SettingsPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\SettingsPage.xaml.cs</Link>
+      <DependentUpon>SettingsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\CalendarPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\CalendarPage.xaml.cs</Link>
+      <DependentUpon>CalendarPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\RankingPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\RankingPage.xaml.cs</Link>
+      <DependentUpon>RankingPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\TagIndexPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\TagIndexPage.xaml.cs</Link>
+      <DependentUpon>TagIndexPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Views\TagSubjectsPage.xaml.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\TagSubjectsPage.xaml.cs</Link>
+      <DependentUpon>TagSubjectsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="$(BangumiSourcePrefix)Properties\AssemblyInfo.cs">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Properties\AssemblyInfo.cs</Link>
+    </Compile>
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="$(BangumiSourcePrefix)Themes\Classic\Classic.txt">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Themes\Classic\Classic.txt</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Themes\Classic\SOURCE.md">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Themes\Classic\SOURCE.md</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\LargeTile.scale-100.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\LargeTile.scale-100.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\LargeTile.scale-125.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\LargeTile.scale-125.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\LargeTile.scale-150.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\LargeTile.scale-150.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\LargeTile.scale-200.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\LargeTile.scale-200.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\LargeTile.scale-400.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\LargeTile.scale-400.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\resource\akkarin.jpg">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\resource\akkarin.jpg</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\resource\empty.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\resource\empty.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\resource\err_401.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\resource\err_401.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\resource\err_404.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\resource\err_404.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\resource\welcome.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\resource\welcome.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Fonts\BgmV3_1.ttf">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Fonts\BgmV3_1.ttf</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\SmallTile.scale-100.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\SmallTile.scale-100.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\SmallTile.scale-125.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\SmallTile.scale-125.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\SmallTile.scale-150.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\SmallTile.scale-150.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\SmallTile.scale-200.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\SmallTile.scale-200.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\SmallTile.scale-400.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\SmallTile.scale-400.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\SplashScreen.scale-100.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\SplashScreen.scale-100.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\SplashScreen.scale-125.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\SplashScreen.scale-125.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\SplashScreen.scale-150.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\SplashScreen.scale-150.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\SplashScreen.scale-400.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\SplashScreen.scale-400.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square150x150Logo.scale-100.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square150x150Logo.scale-100.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square150x150Logo.scale-125.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square150x150Logo.scale-125.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square150x150Logo.scale-150.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square150x150Logo.scale-150.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square150x150Logo.scale-400.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square150x150Logo.scale-400.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.altform-unplated_targetsize-16.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.altform-unplated_targetsize-16.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.altform-unplated_targetsize-256.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.altform-unplated_targetsize-256.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.altform-unplated_targetsize-32.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.altform-unplated_targetsize-32.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.altform-unplated_targetsize-48.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.altform-unplated_targetsize-48.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.scale-100.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.scale-100.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.scale-125.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.scale-125.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.scale-150.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.scale-150.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.scale-400.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.scale-400.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.targetsize-16.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.targetsize-16.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.targetsize-24.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.targetsize-24.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.targetsize-256.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.targetsize-256.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.targetsize-32.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.targetsize-32.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.targetsize-48.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.targetsize-48.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\StoreLogo.scale-100.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\StoreLogo.scale-100.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\StoreLogo.scale-125.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\StoreLogo.scale-125.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\StoreLogo.scale-150.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\StoreLogo.scale-150.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\StoreLogo.scale-200.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\StoreLogo.scale-200.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\StoreLogo.scale-400.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\StoreLogo.scale-400.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Wide310x150Logo.scale-100.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Wide310x150Logo.scale-100.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Wide310x150Logo.scale-125.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Wide310x150Logo.scale-125.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Wide310x150Logo.scale-150.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Wide310x150Logo.scale-150.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Wide310x150Logo.scale-400.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Wide310x150Logo.scale-400.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Properties\Default.rd.xml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Properties\Default.rd.xml</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\LockScreenLogo.scale-200.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\LockScreenLogo.scale-200.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\SplashScreen.scale-200.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\SplashScreen.scale-200.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square150x150Logo.scale-200.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square150x150Logo.scale-200.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.scale-200.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.scale-200.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Square44x44Logo.targetsize-24_altform-unplated.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Square44x44Logo.targetsize-24_altform-unplated.png</Link>
+    </Content>
+    <Content Include="$(BangumiSourcePrefix)Assets\Wide310x150Logo.scale-200.png">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Assets\Wide310x150Logo.scale-200.png</Link>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
+    <ApplicationDefinition Include="$(BangumiSourcePrefix)App.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">App.xaml</Link>
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </ApplicationDefinition>
+    <Page Include="$(BangumiSourcePrefix)ContentDialogs\CollectionEditContentDialog.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ContentDialogs\CollectionEditContentDialog.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)ContentDialogs\LoginDialog.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ContentDialogs\LoginDialog.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)ContentDialogs\SitesContentDialog.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">ContentDialogs\SitesContentDialog.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Controls\MusicDisk.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\MusicDisk.xaml</Link>
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Controls\GameSubject.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\GameSubject.xaml</Link>
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Controls\BookChapter.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\BookChapter.xaml</Link>
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Controls\AnimeEpisode.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\AnimeEpisode.xaml</Link>
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Controls\InAppNotification.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\InAppNotification.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Controls\RateTemplateDictionary.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\RateTemplateDictionary.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Controls\TitleBar\TitleBarDictionary.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\TitleBar\TitleBarDictionary.xaml</Link>
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Controls\TitleBar\TitleBarEx.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Controls\TitleBar\TitleBarEx.xaml</Link>
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)MainPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">MainPage.xaml</Link>
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\CollectionPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\CollectionPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\UserCollectionPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\UserCollectionPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\TimeMachinePage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\TimeMachinePage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\FriendsPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\FriendsPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\MyBlogsPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\MyBlogsPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\BlogDetailPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\BlogDetailPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\DetailPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\DetailPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\SubjectRelatedPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\SubjectRelatedPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\MonoDetailPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\MonoDetailPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\MonoCharactersPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\MonoCharactersPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\MonoSubjectsPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\MonoSubjectsPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\MonoCommentsPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\MonoCommentsPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\MyMonoPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\MyMonoPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\UserTimelinePage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\UserTimelinePage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\RadioNotificationsPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\RadioNotificationsPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\TimelineStatusPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\TimelineStatusPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\EpisodePage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\EpisodePage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Themes\Generic.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Themes\Generic.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Themes\LegacyControls.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Themes\LegacyControls.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\LoginPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\LoginPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\ProgressPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\ProgressPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\SearchPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\SearchPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\SettingsPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\SettingsPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\TagSubjectsPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\TagSubjectsPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\TagIndexPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\TagIndexPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\RankingPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\RankingPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="$(BangumiSourcePrefix)Views\CalendarPage.xaml">
+      <Link Condition="'$(BangumiLinkedProject)' == 'true'">Views\CalendarPage.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,64 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Condition="'$(BangumiPackageFlavor)' == 'Store'">
+    <BangumiExpectedPublisher>CN=3BBB07F5-01F9-4CAF-B0A8-4C7B44B1348B</BangumiExpectedPublisher>
+    <BangumiExpectedPhoneProductId>fca565a4-fdf4-42cb-9878-ed55dd598d56</BangumiExpectedPhoneProductId>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(BangumiPackageFlavor)' == 'Sideload'">
+    <BangumiExpectedPublisher>CN=dufu2</BangumiExpectedPublisher>
+    <BangumiExpectedPhoneProductId>dbc2bccd-638b-48f0-a662-b1f9b2b384f1</BangumiExpectedPhoneProductId>
+  </PropertyGroup>
+  <PropertyGroup>
+    <BangumiExpectedName>CanghaiDragon.UWP</BangumiExpectedName>
+    <BangumiExpectedDisplayName>番组计划UWP</BangumiExpectedDisplayName>
+    <BangumiExpectedPublisherDisplayName>CanghaiDragon</BangumiExpectedPublisherDisplayName>
+  </PropertyGroup>
+
+  <Target Name="BangumiValidatePackagingSource" BeforeTargets="_GenerateAppxManifest"
+          Condition="'$(AppxPackage)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(BangumiExpectedPublisher)' == ''" Text="Unknown Bangumi package flavor." />
+    <Error Condition="'@(AppxManifest->Count())' != '1'" Text="Each packaging project must contain exactly one AppxManifest." />
+    <Error Condition="'$(BangumiPackageFlavor)' == 'Store' and !Exists('$(MSBuildProjectDirectory)\Package.StoreAssociation.xml')"
+           Text="Store association is missing from the Store project. Associate the Store project with the existing Store app." />
+    <Error Condition="'$(BangumiPackageFlavor)' == 'Sideload' and Exists('$(MSBuildProjectDirectory)\Package.StoreAssociation.xml')"
+           Text="The sideload project must not be associated with the Microsoft Store." />
+    <Error Condition="'$(BangumiPackageFlavor)' == 'Sideload' and '$(AppxPackageSigningEnabled)' != 'true'"
+           Text="Sideload package signing is disabled. Select the existing sideload signing certificate in the sideload project." />
+    <XmlPeek Condition="'$(BangumiPackageFlavor)' == 'Store' and Exists('$(MSBuildProjectDirectory)\Package.StoreAssociation.xml')" XmlInputPath="$(MSBuildProjectDirectory)\Package.StoreAssociation.xml" Query="/*[local-name()='StoreAssociation']/*[local-name()='Publisher']/text()"><Output TaskParameter="Result" PropertyName="_BangumiAssociationPublisher" /></XmlPeek>
+    <XmlPeek Condition="'$(BangumiPackageFlavor)' == 'Store' and Exists('$(MSBuildProjectDirectory)\Package.StoreAssociation.xml')" XmlInputPath="$(MSBuildProjectDirectory)\Package.StoreAssociation.xml" Query="/*[local-name()='StoreAssociation']/*[local-name()='PublisherDisplayName']/text()"><Output TaskParameter="Result" PropertyName="_BangumiAssociationDisplayName" /></XmlPeek>
+    <XmlPeek Condition="'$(BangumiPackageFlavor)' == 'Store' and Exists('$(MSBuildProjectDirectory)\Package.StoreAssociation.xml')" XmlInputPath="$(MSBuildProjectDirectory)\Package.StoreAssociation.xml" Query="/*[local-name()='StoreAssociation']/*[local-name()='ProductReservedInfo']/*[local-name()='MainPackageIdentityName']/text()"><Output TaskParameter="Result" PropertyName="_BangumiAssociationName" /></XmlPeek>
+    <Error Condition="'$(BangumiPackageFlavor)' == 'Store' and ('$(_BangumiAssociationPublisher)' != '$(BangumiExpectedPublisher)' or '$(_BangumiAssociationDisplayName)' != '$(BangumiExpectedPublisherDisplayName)' or '$(_BangumiAssociationName)' != '$(BangumiExpectedName)')"
+           Text="Store association does not match the expected Store identity. Check the associated app in Partner Center." />
+    <XmlPeek XmlInputPath="@(AppxManifest)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Name">
+      <Output TaskParameter="Result" PropertyName="_BangumiSourceName" />
+    </XmlPeek>
+    <XmlPeek XmlInputPath="@(AppxManifest)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Publisher">
+      <Output TaskParameter="Result" PropertyName="_BangumiSourcePublisher" />
+    </XmlPeek>
+    <Error Condition="'$(_BangumiSourceName)' != '$(BangumiExpectedName)' or '$(_BangumiSourcePublisher)' != '$(BangumiExpectedPublisher)'"
+           Text="$(BangumiPackageFlavor) source manifest identity changed. Check the packaging project and wizard settings before continuing." />
+  </Target>
+
+  <Target Name="BangumiValidateGeneratedManifest" AfterTargets="_GenerateAppxManifest"
+          Condition="'$(AppxPackage)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(FinalAppxManifestName)')" Text="Generated package manifest was not found: $(FinalAppxManifestName)" />
+    <XmlPeek XmlInputPath="$(FinalAppxManifestName)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Name"><Output TaskParameter="Result" PropertyName="_BangumiFinalName" /></XmlPeek>
+    <XmlPeek XmlInputPath="$(FinalAppxManifestName)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Publisher"><Output TaskParameter="Result" PropertyName="_BangumiFinalPublisher" /></XmlPeek>
+    <XmlPeek XmlInputPath="$(FinalAppxManifestName)" Query="/*[local-name()='Package']/*[local-name()='Properties']/*[local-name()='DisplayName']/text()"><Output TaskParameter="Result" PropertyName="_BangumiFinalDisplayName" /></XmlPeek>
+    <XmlPeek XmlInputPath="$(FinalAppxManifestName)" Query="/*[local-name()='Package']/*[local-name()='Properties']/*[local-name()='PublisherDisplayName']/text()"><Output TaskParameter="Result" PropertyName="_BangumiFinalPublisherDisplayName" /></XmlPeek>
+    <XmlPeek XmlInputPath="$(FinalAppxManifestName)" Query="/*[local-name()='Package']/*[local-name()='PhoneIdentity']/@PhoneProductId"><Output TaskParameter="Result" PropertyName="_BangumiFinalPhoneProductId" /></XmlPeek>
+    <Error Condition="'$(_BangumiFinalName)' != '$(BangumiExpectedName)' or '$(_BangumiFinalPublisher)' != '$(BangumiExpectedPublisher)' or '$(_BangumiFinalDisplayName)' != '$(BangumiExpectedDisplayName)' or '$(_BangumiFinalPublisherDisplayName)' != '$(BangumiExpectedPublisherDisplayName)' or '$(_BangumiFinalPhoneProductId)' != '$(BangumiExpectedPhoneProductId)'"
+           Text="$(BangumiPackageFlavor) generated AppxManifest.xml has an unexpected identity or display name; packaging stopped. Check the selected project, Store association and signing certificate." />
+    <Message Importance="high" Text="Verified $(BangumiPackageFlavor) generated package identity: $(_BangumiFinalName), $(_BangumiFinalPublisher)." />
+  </Target>
+
+  <Target Name="BangumiValidateUploadManifest" BeforeTargets="_GenerateAppxUploadPackageFile"
+          Condition="'$(BuildAppxUploadPackageForUap)' == 'true' and '$(DesignTimeBuild)' != 'true' and Exists('$(FinalAppxUploadManifestName)')">
+    <XmlPeek XmlInputPath="$(FinalAppxUploadManifestName)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Name"><Output TaskParameter="Result" PropertyName="_BangumiUploadName" /></XmlPeek>
+    <XmlPeek XmlInputPath="$(FinalAppxUploadManifestName)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Publisher"><Output TaskParameter="Result" PropertyName="_BangumiUploadPublisher" /></XmlPeek>
+    <XmlPeek XmlInputPath="$(FinalAppxUploadManifestName)" Query="/*[local-name()='Package']/*[local-name()='Properties']/*[local-name()='DisplayName']/text()"><Output TaskParameter="Result" PropertyName="_BangumiUploadDisplayName" /></XmlPeek>
+    <XmlPeek XmlInputPath="$(FinalAppxUploadManifestName)" Query="/*[local-name()='Package']/*[local-name()='Properties']/*[local-name()='PublisherDisplayName']/text()"><Output TaskParameter="Result" PropertyName="_BangumiUploadPublisherDisplayName" /></XmlPeek>
+    <XmlPeek XmlInputPath="$(FinalAppxUploadManifestName)" Query="/*[local-name()='Package']/*[local-name()='PhoneIdentity']/@PhoneProductId"><Output TaskParameter="Result" PropertyName="_BangumiUploadPhoneProductId" /></XmlPeek>
+    <Error Condition="'$(_BangumiUploadName)' != '$(BangumiExpectedName)' or '$(_BangumiUploadPublisher)' != '$(BangumiExpectedPublisher)' or '$(_BangumiUploadDisplayName)' != '$(BangumiExpectedDisplayName)' or '$(_BangumiUploadPublisherDisplayName)' != '$(BangumiExpectedPublisherDisplayName)' or '$(_BangumiUploadPhoneProductId)' != '$(BangumiExpectedPhoneProductId)'"
+           Text="$(BangumiPackageFlavor) upload manifest identity is incorrect; packaging stopped." />
+  </Target>
+</Project>
