@@ -24,6 +24,7 @@ namespace Bangumi.Views
         private MonoDetailPageArgs _args;
         private List<MonoRelatedPerson> _relatedCharacters = new List<MonoRelatedPerson>();
         private List<MonoRelatedSubject> _relatedSubjects = new List<MonoRelatedSubject>();
+        private bool _subjectsWebsiteHasMore;
         private List<MonoComment> _comments = new List<MonoComment>();
         private bool? _isCollected;
         private bool _collectionBusy;
@@ -47,10 +48,34 @@ namespace Bangumi.Views
             PageShare.SetTarget("https://bgm.tv/" + (_args.IsCharacter ? "character/" : "person/") + _args.Id,
                 _args.Id.ToString(), PageTitle.Text, PageTitle.Text);
             PeopleTitle.Text = _args.IsCharacter ? "配音演员" : "出演角色";
-            await LoadAsync();
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(MonoDetailPage), LoadAsync);
         }
 
-        public Task Refresh() => LoadAsync();
+        public Task Refresh() => Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(MonoDetailPage), LoadAsync);
+
+        private static async Task TraceMonoLoadAsync(string stage, Func<Task> operation)
+        {
+#if BANGUMI_DEBUG_OUTPUT
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Mono.Load] START stage={stage}");
+            try
+            {
+                var task = operation();
+                if (await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(10))) != task)
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Mono.Load] SLOW stage={stage} elapsed_ms={timer.ElapsedMilliseconds}");
+                await task;
+                // Individual loaders handle and log their own failures.
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Mono.Load] DONE stage={stage} elapsed_ms={timer.ElapsedMilliseconds}");
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Mono.Load] FAILED stage={stage} elapsed_ms={timer.ElapsedMilliseconds} type={ex.GetType().Name} hresult=0x{ex.HResult:X8}");
+                throw;
+            }
+#else
+            await operation();
+#endif
+        }
 
         private async Task LoadAsync()
         {
@@ -61,11 +86,11 @@ namespace Bangumi.Views
             MainPage.RootPage?.PageStatusChanged();
             try
             {
-                var detailTask = LoadDetailAsync();
-                var subjectsTask = LoadSubjectsAsync();
-                var peopleTask = LoadPeopleAsync();
-                var commentsTask = LoadCommentsAsync();
-                var collectionTask = LoadCollectionStatusAsync();
+                var detailTask = TraceMonoLoadAsync("detail", LoadDetailAsync);
+                var subjectsTask = TraceMonoLoadAsync("subjects", LoadSubjectsAsync);
+                var peopleTask = TraceMonoLoadAsync("people", LoadPeopleAsync);
+                var commentsTask = TraceMonoLoadAsync("comments", LoadCommentsAsync);
+                var collectionTask = TraceMonoLoadAsync("collection", LoadCollectionStatusAsync);
                 await Task.WhenAll(detailTask, subjectsTask, peopleTask, commentsTask, collectionTask);
             }
             finally
@@ -101,10 +126,12 @@ namespace Bangumi.Views
         {
             try
             {
-                var items = await BangumiApi.BgmApi.MonoSubjects(_args.Id, _args.IsCharacter);
+                var page = await BangumiApi.BgmApi.MonoSubjectsWithFallback(_args.Id, _args.IsCharacter);
+                var items = page.Items;
                 _relatedSubjects = items;
+                _subjectsWebsiteHasMore = page.FromWebsite && page.HasMore && !_args.IsCharacter;
                 SubjectsList.ItemsSource = items.Take(5).ToList();
-                MoreSubjectsButton.Visibility = items.Count > 5 ? Visibility.Visible : Visibility.Collapsed;
+                MoreSubjectsButton.Visibility = items.Count > 5 || _subjectsWebsiteHasMore ? Visibility.Visible : Visibility.Collapsed;
                 SubjectsTitle.Text = "相关作品";
                 SubjectsTitle.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             }
@@ -269,8 +296,9 @@ namespace Bangumi.Views
 
         private void MoreSubjects_Click(object sender, RoutedEventArgs e)
         {
-            if (_relatedSubjects.Count > 5)
-                Frame.Navigate(typeof(MonoSubjectsPage), _relatedSubjects);
+            if (_relatedSubjects.Count > 5 || _subjectsWebsiteHasMore)
+                Frame.Navigate(typeof(MonoSubjectsPage), new MonoSubjectsPageArgs
+                { Items = _relatedSubjects, PersonId = _args.Id, WebsiteHasMore = _subjectsWebsiteHasMore });
         }
 
         private void Subject_Click(object sender, RoutedEventArgs e)

@@ -45,11 +45,11 @@
 
                         <ToggleSwitch FontSize="16" IsOn="{x:Bind ViewModel.UseEchForBangumiNetwork, Mode=TwoWay}"
                                       IsEnabled="{x:Bind ViewModel.IsEchForBangumiNetworkSupported, Mode=OneWay}"
-                                      OnContent="启用ECH直连"
-                                      OffContent="系统网络">
+                                      OnContent="开启"
+                                      OffContent="关闭">
                             <ToggleSwitch.Header>
                                 <TextBlock Style="{StaticResource SubtitleTextBlockStyle}"
-                                           Text="Bangumi API 与图片网络方式"
+                                           Text="使用ECH直连"
                                            Margin="0,4,0,0"
                                            TextWrapping="Wrap" />
                             </ToggleSwitch.Header>
@@ -109,12 +109,20 @@
                                    Margin="0,0,0,10"
                                    TextWrapping="Wrap" />
 
-                        <TextBlock Text="条目页显示的详情" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,10,0,0"/>
-                        <TextBlock Text="可单独开启下列内容；加载额外资料可能需要更长时间。" TextWrapping="Wrap" Margin="0,4,0,6"/>
-                        <ToggleSwitch Header="条目信息" OnContent="显示" OffContent="隐藏" IsOn="{x:Bind ViewModel.EpisodeShowInfo, Mode=TwoWay}"/>
-                        <ToggleSwitch Header="简介" OnContent="显示" OffContent="隐藏" IsOn="{x:Bind ViewModel.EpisodeShowSummary, Mode=TwoWay}"/>
-                        <ToggleSwitch Header="角色资料" OnContent="显示" OffContent="隐藏" IsOn="{x:Bind ViewModel.EpisodeShowCharacters, Mode=TwoWay}"/>
-                        <ToggleSwitch Header="关联" OnContent="显示" OffContent="隐藏" IsOn="{x:Bind ViewModel.EpisodeShowRelations, Mode=TwoWay}"/>
+                        <Border Margin="0,10,0,16" Padding="12,10,12,12"
+                                Background="{ThemeResource SystemControlBackgroundBaseLowBrush}"
+                                BorderBrush="{ThemeResource SystemControlForegroundBaseLowBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{ThemeResource BangumiSettingsGroupCornerRadius}">
+                            <StackPanel>
+                                <TextBlock Text="条目页显示的详情" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                <TextBlock Text="可单独开启下列内容；加载额外资料可能需要更长时间。" TextWrapping="Wrap" Margin="0,4,0,6"/>
+                                <ToggleSwitch Header="条目信息" OnContent="显示" OffContent="隐藏" IsOn="{x:Bind ViewModel.EpisodeShowInfo, Mode=TwoWay}"/>
+                                <ToggleSwitch Header="简介" OnContent="显示" OffContent="隐藏" IsOn="{x:Bind ViewModel.EpisodeShowSummary, Mode=TwoWay}"/>
+                                <ToggleSwitch Header="角色资料" OnContent="显示" OffContent="隐藏" IsOn="{x:Bind ViewModel.EpisodeShowCharacters, Mode=TwoWay}"/>
+                                <ToggleSwitch Header="关联" OnContent="显示" OffContent="隐藏" IsOn="{x:Bind ViewModel.EpisodeShowRelations, Mode=TwoWay}"/>
+                            </StackPanel>
+                        </Border>
 
                         <!-- 看过逻辑 -->
                         <ToggleSwitch OnContent="开启" OffContent="关闭" FontSize="16" IsOn="{x:Bind ViewModel.EpsBatch, Mode=TwoWay}" >

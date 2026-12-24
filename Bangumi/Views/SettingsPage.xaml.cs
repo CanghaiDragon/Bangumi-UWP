@@ -21,6 +21,26 @@ namespace Bangumi.Views
             ControlsStyleSelector.SelectedIndex = Bangumi.Helper.SettingHelper.ControlsStyle;
             AcrylicBackgroundToggle.IsOn = Bangumi.Helper.SettingHelper.UseAcrylicBackground;
             _controlsStyleInitialized = true;
+            Loaded += SettingsPage_Loaded;
+            Unloaded += SettingsPage_Unloaded;
+        }
+
+        private void SettingsPage_Loaded(object sender, RoutedEventArgs e)
+        {
+            Bangumi.Helper.SettingHelper.BangumiNetworkModeChanged -= NetworkModeChanged;
+            Bangumi.Helper.SettingHelper.BangumiNetworkModeChanged += NetworkModeChanged;
+            ViewModel.RefreshNetworkMode();
+        }
+
+        private void SettingsPage_Unloaded(object sender, RoutedEventArgs e)
+        {
+            Bangumi.Helper.SettingHelper.BangumiNetworkModeChanged -= NetworkModeChanged;
+        }
+
+        private void NetworkModeChanged(object sender, System.EventArgs e)
+        {
+            if (Dispatcher.HasThreadAccess) ViewModel.RefreshNetworkMode();
+            else _ = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () => ViewModel.RefreshNetworkMode());
         }
 
         private void ControlsStyleSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)

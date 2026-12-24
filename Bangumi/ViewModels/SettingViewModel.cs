@@ -131,10 +131,13 @@ namespace Bangumi.ViewModels
                 {
                     return;
                 }
+                if (SettingHelper.UseEchForBangumiNetwork == value) return;
                 SettingHelper.UseEchForBangumiNetwork = value;
                 OnPropertyChanged();
             }
         }
+
+        public void RefreshNetworkMode() => OnPropertyChanged(nameof(UseEchForBangumiNetwork));
 
         public bool EnableBackgroundTask
         {
@@ -460,7 +463,7 @@ namespace Bangumi.ViewModels
                 UserCacheSize = FileSizeHelper.GetSizeString(BangumiApi.BgmCache.GetFileLength() + EchCache.GetPersistedSize());
                 UserCacheCanDelete = true;
             }
-            await LoadNsfwPreferenceAsync();
+            await PageLoadDeadline.RunAsync("SettingsPage", LoadNsfwPreferenceAsync);
         }
 
         private async Task LoadNsfwPreferenceAsync()

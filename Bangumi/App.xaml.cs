@@ -99,6 +99,10 @@ namespace Bangumi
                         Resources.MergedDictionaries.Add(classicResources);
                         Resources["ControlCornerRadius"] = new CornerRadius(0);
                         Resources["OverlayCornerRadius"] = new CornerRadius(0);
+                        Resources["BangumiChartCornerRadius"] = new CornerRadius(0);
+                        Resources["BangumiEpisodeCornerRadius"] = new CornerRadius(0);
+                        Resources["BangumiNavigationRevealCornerRadius"] = new CornerRadius(0);
+                        Resources["BangumiSettingsGroupCornerRadius"] = new CornerRadius(0);
                         UseClassicControls = true;
                     }
                     catch (Exception exception)

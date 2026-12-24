@@ -77,7 +77,8 @@ namespace Bangumi.ContentDialogs
         }
 
         public List<string> Tags => ParseTags(TagsText);
-        public bool CanSubmit => !IsLoading && Tags.Count <= 10;
+        private bool _statusLoadFailed;
+        public bool CanSubmit => !IsLoading && !_statusLoadFailed && Tags.Count <= 10;
         public string TagValidationMessage => Tags.Count > 10 ? "最多只能添加10个标签。" : string.Empty;
         private string _userTagsStatus = string.Empty;
         public string UserTagsStatus
@@ -181,10 +182,22 @@ namespace Bangumi.ContentDialogs
 
         private async void ContentDialog_Loaded(object sender, RoutedEventArgs e)
         {
-            var subjectStatus = (await SubjectStatusTask) ?? new CollectionStatusE
+            CollectionStatusE subjectStatus;
+            try
             {
-                Tags = new List<string>()
-            };
+                subjectStatus = (await SubjectStatusTask) ?? new CollectionStatusE
+                {
+                    Tags = new List<string>()
+                };
+            }
+            catch (Exception ex)
+            {
+                _statusLoadFailed = true;
+                DeleteStatusText.Text = "收藏状态读取失败，请关闭后重试。";
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Collection.Dialog] STATUS_LOAD_FAILED type={ex.GetType().Name}");
+                IsLoading = false;
+                return;
+            }
             CollectionStatus = subjectStatus.Status?.Id;
             DeleteCollectionButton.Visibility = CollectionStatus.HasValue
                 ? Visibility.Visible

@@ -1,6 +1,7 @@
 ﻿using Bangumi.Api;
 using Bangumi.Api.Services;
 using Bangumi.ContentDialogs;
+using Bangumi.Networking;
 using System;
 using Windows.System;
 using Windows.UI.Xaml;
@@ -27,12 +28,19 @@ namespace Bangumi.Views
         {
         }
 
-        protected override void OnNavigatedTo(NavigationEventArgs e)
+        protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
+            base.OnNavigatedTo(e);
             if (e?.Parameter is string uri)
             {
-                BitmapImage image = new BitmapImage { UriSource = new Uri(uri) };
-                WelcomeImage.Source = image;
+                await PageLoadDeadline.RunAsync(nameof(LoginPage), async () =>
+                {
+                    if (!Uri.TryCreate(uri, UriKind.Absolute, out var imageUri)) return;
+                    if (imageUri.Scheme == Uri.UriSchemeHttp || imageUri.Scheme == Uri.UriSchemeHttps)
+                        WelcomeImage.Source = await NetworkImageLoader.LoadBitmapAsync(imageUri);
+                    else
+                        WelcomeImage.Source = new BitmapImage { UriSource = imageUri };
+                });
             }
         }
 

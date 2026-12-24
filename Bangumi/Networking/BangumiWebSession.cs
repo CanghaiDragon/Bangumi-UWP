@@ -391,7 +391,7 @@ namespace Bangumi.Networking
                 Headers = headers,
                 Body = body,
                 Timeout = TimeSpan.FromSeconds(25),
-                DiagnosticId = "web-login:" + DiagnosticStage
+                DiagnosticId = "web-login:" + DiagnosticStage + ":" + Guid.NewGuid().ToString("N").Substring(0, 8)
             }, cancellationToken);
             Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.WebLogin] RESPONSE stage={DiagnosticStage} status={response.StatusCode}");
             return response;

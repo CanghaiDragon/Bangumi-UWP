@@ -143,6 +143,7 @@ namespace Bangumi.Api.Services
         public SubjectLarge UpdateSubject(string key, SubjectLarge value)
         {
             if (key == null) throw new ArgumentNullException(nameof(key));
+            _isCacheUpdated = true;
 
             return _cache.Subject.AddOrUpdate(key, value, (k, v) =>
             {
@@ -240,6 +241,7 @@ namespace Bangumi.Api.Services
         public Progress UpdateProgress(string key, Progress value)
         {
             if (key == null) throw new ArgumentNullException(nameof(key));
+            _isCacheUpdated = true;
 
             return _cache.Progress.AddOrUpdate(key, value, (k, v) =>
             {

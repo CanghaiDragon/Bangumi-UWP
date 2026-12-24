@@ -29,8 +29,34 @@ namespace Bangumi.Api.Services
             public DateTime LoadedAtUtc { get; set; }
             public List<SubjectTag> Tags { get; set; }
         }
+        private sealed class UserProfileCacheEntry
+        {
+            public DateTime LoadedAtUtc { get; set; }
+            public User User { get; set; }
+        }
+        private sealed class ApiJsonReadResult<T>
+        {
+            public bool NotFound { get; set; }
+            public T Value { get; set; }
+        }
+        private sealed class CollectionStatusReadCandidate
+        {
+            public CollectionStatusE Status { get; set; }
+            public bool NotCollected { get; set; }
+        }
         private readonly ConcurrentDictionary<string, UserTagsCacheEntry> _userTagsCache =
             new ConcurrentDictionary<string, UserTagsCacheEntry>();
+        private readonly ConcurrentDictionary<int, UserProfileCacheEntry> _currentUserProfileCache =
+            new ConcurrentDictionary<int, UserProfileCacheEntry>();
+        private readonly SemaphoreSlim _currentUserProfileGate = new SemaphoreSlim(1, 1);
+        private readonly ConcurrentDictionary<string, Lazy<Task<SubjectLarge>>> _legacySubjectLargeRequests =
+            new ConcurrentDictionary<string, Lazy<Task<SubjectLarge>>>();
+        private readonly ConcurrentDictionary<string, byte> _legacySubjectLargeCleanupScheduled =
+            new ConcurrentDictionary<string, byte>();
+        private readonly ConcurrentDictionary<string, Lazy<Task<string>>> _monoWebsiteRequests =
+            new ConcurrentDictionary<string, Lazy<Task<string>>>();
+        private readonly object _userCollectionReadSync = new object();
+        private long _userCollectionReadVersion;
         private long _userTagsCacheVersion;
         private Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> _apiTransportOverride;
         private Func<Uri, string, IDictionary<string, string>, byte[], Task<ApiTransportResponse>> _publicPageTransportOverride;
@@ -92,7 +118,8 @@ namespace Bangumi.Api.Services
 
         private sealed class V0Paged<T>
         {
-            [System.Text.Json.Serialization.JsonPropertyName("total")] public int Total { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("total")] public int? Total { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("offset")] public int? Offset { get; set; }
             [System.Text.Json.Serialization.JsonPropertyName("data")] public List<T> Data { get; set; }
         }
 
@@ -143,6 +170,34 @@ namespace Bangumi.Api.Services
 
         private bool UseEchForApi => _apiTransportOverride != null && _useEchForApi != null && _useEchForApi();
 
+        private async Task<T> TraceFlurlNetworkRequestAsync<T>(string operation, string method, Uri uri, Func<Task<T>> send)
+        {
+            var diagnosticId = Guid.NewGuid().ToString("N").Substring(0, 10);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var path = SanitizeApiPath(uri);
+            Bangumi.Api.Common.DebugOutput.WriteLine(
+                $"[Network.Flurl:{diagnosticId}] START operation={operation} mode=System-Flurl method={method} host={uri?.Host ?? "unknown"} path={path} credential_values=omitted");
+            try
+            {
+                var result = await send();
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Network.Flurl:{diagnosticId}] COMPLETE operation={operation} status=success elapsed_ms={timer.ElapsedMilliseconds}");
+                return result;
+            }
+            catch (FlurlHttpException ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Network.Flurl:{diagnosticId}] FAILED operation={operation} status={ex.StatusCode?.ToString() ?? "unknown"} type={ex.GetType().Name} hresult=0x{ex.HResult:X8} elapsed_ms={timer.ElapsedMilliseconds}");
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Network.Flurl:{diagnosticId}] FAILED operation={operation} type={ex.GetType().Name} hresult=0x{ex.HResult:X8} elapsed_ms={timer.ElapsedMilliseconds}");
+                throw;
+            }
+        }
+
         private async Task<ApiTransportResponse> SendEchApiAsync(
             Uri uri,
             string method,
@@ -170,7 +225,7 @@ namespace Bangumi.Api.Services
             var response = await _apiTransportOverride(uri, method, headers, body);
             if (response == null)
             {
-                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ApiTransport] RESPONSE_MISSING mode=ECH method={method} host={uri.Host} path={uri.AbsolutePath}");
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ApiTransport] RESPONSE_MISSING mode=ECH method={method} host={uri.Host} path={SanitizeApiPath(uri)}");
                 throw new InvalidOperationException("The selected API transport returned no response.");
             }
             if (response.StatusCode == (int)HttpStatusCode.Unauthorized)
@@ -205,35 +260,23 @@ namespace Bangumi.Api.Services
             var mode = useEch ? "ECH" : "System";
             try
             {
-                T result;
-                if (!useEch)
-                {
-                    result = await url.GetAsync().ReceiveJson<T>();
-                }
-                else
-                {
-                    var response = await SendEchApiAsync(uri, "GET", allowNotFound: allowNotFound);
-                    if (allowNotFound && response.StatusCode == (int)HttpStatusCode.NotFound)
-                    {
-                        return default(T);
-                    }
-                    var json = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
-                    result = JsonSerializer.Deserialize<T>(json, ReadOnlyApiJsonOptions);
-                }
-                return result;
-            }
-            catch (FlurlHttpException exception)
-            {
-                if (allowNotFound && exception.StatusCode == (int)HttpStatusCode.NotFound)
+                var response = await SendEchApiAsync(uri, "GET", allowNotFound: allowNotFound);
+                if (allowNotFound && response.StatusCode == (int)HttpStatusCode.NotFound)
                 {
                     return default(T);
                 }
-                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ApiJson] REQUEST_FAILED mode={mode} host={uri.Host} path={uri.AbsolutePath} type={exception.GetType().Name} status={exception.StatusCode?.ToString() ?? "unknown"}");
+                var json = Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+                return JsonSerializer.Deserialize<T>(json, ReadOnlyApiJsonOptions);
+            }
+            catch (FlurlHttpException exception)
+            {
+                if (allowNotFound && exception.StatusCode == (int)HttpStatusCode.NotFound) return default(T);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ApiJson] REQUEST_FAILED mode={mode} host={uri.Host} path={SanitizeApiPath(uri)} type={exception.GetType().Name} status={exception.StatusCode?.ToString() ?? "unknown"}");
                 throw;
             }
             catch (Exception exception)
             {
-                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ApiJson] REQUEST_FAILED mode={mode} host={uri.Host} path={uri.AbsolutePath} type={exception.GetType().Name}");
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Bangumi.ApiJson] REQUEST_FAILED mode={mode} host={uri.Host} path={SanitizeApiPath(uri)} type={exception.GetType().Name}");
                 throw;
             }
         }
@@ -244,7 +287,50 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<User> User()
         {
-            return await User(_bgmOAuth.MyToken.UserId);
+            if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
+                throw new InvalidOperationException("请先登录 Bangumi 账号。");
+            var userId = _bgmOAuth.MyToken.UserId;
+            var user = await User(userId);
+            if (user != null && !string.IsNullOrWhiteSpace(user.UserName))
+            {
+                _currentUserProfileCache[userId] = new UserProfileCacheEntry
+                {
+                    LoadedAtUtc = DateTime.UtcNow,
+                    User = user
+                };
+            }
+            return user;
+        }
+
+        private async Task<User> GetCurrentUserProfileCachedAsync(int userId, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (_currentUserProfileCache.TryGetValue(userId, out var cached) &&
+                cached.User != null && DateTime.UtcNow - cached.LoadedAtUtc < TimeSpan.FromMinutes(15))
+                return cached.User;
+
+            await _currentUserProfileGate.WaitAsync(cancellationToken);
+            try
+            {
+                if (_currentUserProfileCache.TryGetValue(userId, out cached) &&
+                    cached.User != null && DateTime.UtcNow - cached.LoadedAtUtc < TimeSpan.FromMinutes(15))
+                    return cached.User;
+
+                cancellationToken.ThrowIfCancellationRequested();
+                var user = await User(userId);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (user == null || string.IsNullOrWhiteSpace(user.UserName))
+                    throw new FormatException("Bangumi 用户资料缺少用户名。");
+                _currentUserProfileCache[userId] = new UserProfileCacheEntry
+                {
+                    LoadedAtUtc = DateTime.UtcNow,
+                    User = user
+                };
+                return user;
+            }
+            finally
+            {
+                _currentUserProfileGate.Release();
+            }
         }
 
         /// <summary>
@@ -270,6 +356,165 @@ namespace Bangumi.Api.Services
         /// 获取用户收视列表。
         /// </summary>
         /// <returns></returns>
+        public async Task<RankingPageData> Ranking(SubjectType type, string sort, int page, string category = null, int? year = null, int? month = null)
+        {
+            if (sort != "rank" && sort != "trends") throw new ArgumentException("不支持的排行榜排序。", nameof(sort));
+            if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
+            if (year.HasValue && (year < 1900 || year > 2100)) throw new ArgumentOutOfRangeException(nameof(year));
+            if (month.HasValue && (!year.HasValue || month < 1 || month > 12)) throw new ArgumentOutOfRangeException(nameof(month));
+            string typePath;
+            switch (type)
+            {
+                case SubjectType.Anime: typePath = "anime"; break;
+                case SubjectType.Book: typePath = "book"; break;
+                case SubjectType.Game: typePath = "game"; break;
+                case SubjectType.Music: typePath = "music"; break;
+                case SubjectType.Real: typePath = "real"; break;
+                default: throw new ArgumentOutOfRangeException(nameof(type));
+            }
+            if (!string.IsNullOrEmpty(category) && !Regex.IsMatch(category, @"^[a-z_]+$"))
+                throw new ArgumentException("无效的分类。", nameof(category));
+            var path = $"https://bgm.tv/{typePath}/browser";
+            if (!string.IsNullOrEmpty(category)) path += "/" + category;
+            if (year.HasValue) path += "/airtime/" + year.Value + (month.HasValue ? "-" + month.Value : string.Empty);
+            var uri = new Uri($"{path}?sort={sort}&page={page}");
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Ranking.Website] START type={typePath} sort={sort} page={page} year={(year.HasValue ? year.Value.ToString() : "none")} month={(month.HasValue ? month.Value.ToString() : "none")} category={(string.IsNullOrEmpty(category) ? "all" : category)}");
+            var html = await GetDiscoveryHtmlAsync(uri, "Ranking");
+            try
+            {
+                var result = RankingHtmlParser.Parse(html, page);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Ranking.Website] PARSED items={result.Items.Count} has_more={result.HasMore}");
+                return result;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Ranking.Website] PARSE_FAILED type={ex.GetType().Name} body_kind={DiscoveryBodyKind(html)}");
+                throw;
+            }
+        }
+
+        public async Task<RankingPageData> TagSubjects(SubjectType type, string tag, string sort, int page)
+        {
+            if (string.IsNullOrWhiteSpace(tag)) throw new ArgumentException("标签不能为空。", nameof(tag));
+            if (sort != "rank" && sort != "collects") throw new ArgumentException("不支持的标签排序。", nameof(sort));
+            if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
+            string typePath;
+            switch (type)
+            {
+                case SubjectType.Anime: typePath = "anime"; break;
+                case SubjectType.Book: typePath = "book"; break;
+                case SubjectType.Game: typePath = "game"; break;
+                case SubjectType.Music: typePath = "music"; break;
+                case SubjectType.Real: typePath = "real"; break;
+                default: throw new ArgumentOutOfRangeException(nameof(type));
+            }
+            var escapedTag = Uri.EscapeDataString(tag.Trim()).Replace("%20", "+");
+            var uri = new Uri($"https://bgm.tv/{typePath}/tag/{escapedTag}?sort={sort}&page={page}&meta=");
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[TagSubjects.Website] START type={typePath} sort={sort} page={page}");
+            var html = await GetDiscoveryHtmlAsync(uri, "TagSubjects");
+            try
+            {
+                var result = RankingHtmlParser.Parse(html, page);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[TagSubjects.Website] PARSED items={result.Items.Count} has_more={result.HasMore}");
+                return result;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[TagSubjects.Website] PARSE_FAILED type={ex.GetType().Name} body_kind={DiscoveryBodyKind(html)}");
+                throw;
+            }
+        }
+
+        public async Task<TagIndexPageData> TagIndex(SubjectType type, int page, string filter = null)
+        {
+            if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
+            string typePath;
+            switch (type)
+            {
+                case SubjectType.Anime: typePath = "anime"; break;
+                case SubjectType.Book: typePath = "book"; break;
+                case SubjectType.Game: typePath = "game"; break;
+                case SubjectType.Music: typePath = "music"; break;
+                case SubjectType.Real: typePath = "real"; break;
+                default: throw new ArgumentOutOfRangeException(nameof(type));
+            }
+            filter = filter?.Trim();
+            var path = string.IsNullOrEmpty(filter) ? $"/{typePath}/tag" : $"/search/tag/{typePath}/{Uri.EscapeDataString(filter)}";
+            var uri = new Uri($"https://bgm.tv{path}?page={page}");
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Tags.Website] START type={typePath} page={page} filtered={!string.IsNullOrEmpty(filter)}");
+            var html = await GetDiscoveryHtmlAsync(uri, "Tags");
+            try
+            {
+                var result = TagIndexHtmlParser.Parse(html);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Tags.Website] PARSED items={result.Items.Count} has_more={result.HasMore}");
+                return result;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Tags.Website] PARSE_FAILED type={ex.GetType().Name} body_kind={DiscoveryBodyKind(html)}");
+                throw;
+            }
+        }
+
+        private async Task<string> GetDiscoveryHtmlAsync(Uri uri, string section)
+        {
+            if (_publicPageTransportOverride == null)
+                throw new InvalidOperationException("页面缺少网页传输配置。");
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["User-Agent"] = "Bangumi UWP",
+                ["Accept"] = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                ["Accept-Language"] = "zh-CN,zh;q=0.9,en;q=0.8",
+                ["Cache-Control"] = "no-cache",
+                ["Pragma"] = "no-cache",
+                ["Referer"] = "https://bgm.tv/"
+            };
+            var response = await _publicPageTransportOverride(uri, "GET", headers, null);
+            LogDiscoveryResponse(section, "public", response);
+            if (response?.StatusCode == 403 && _authenticatedHtmlTransportOverride != null)
+            {
+                try
+                {
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[{section}.Website] SESSION_FALLBACK_START reason=public_403");
+                    var authenticated = await _authenticatedHtmlTransportOverride(uri, "GET", headers, null);
+                    LogDiscoveryResponse(section, "website_session", authenticated);
+                    if (authenticated != null && authenticated.StatusCode >= 200 && authenticated.StatusCode < 300)
+                        return Encoding.UTF8.GetString(authenticated.Body ?? Array.Empty<byte>());
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[{section}.Website] SESSION_FALLBACK_FAILED reason=http_status");
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[{section}.Website] SESSION_FALLBACK_FAILED type={ex.GetType().Name}");
+                }
+            }
+            if (response == null || response.StatusCode < 200 || response.StatusCode >= 300)
+                throw new HttpRequestException($"网页请求失败，HTTP {response?.StatusCode ?? 0}。");
+            return Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>());
+        }
+
+        private static void LogDiscoveryResponse(string section, string source, ApiTransportResponse response)
+        {
+            string mitigated = null;
+            if (response?.Headers != null)
+                foreach (var header in response.Headers)
+                    if (string.Equals(header.Key, "cf-mitigated", StringComparison.OrdinalIgnoreCase)) mitigated = header.Value;
+            var html = Encoding.UTF8.GetString(response?.Body ?? Array.Empty<byte>());
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[{section}.Website] RESPONSE source={source} status={response?.StatusCode ?? 0} bytes={response?.Body?.Length ?? 0} body_kind={DiscoveryBodyKind(html)} cf_challenge={string.Equals(mitigated, "challenge", StringComparison.OrdinalIgnoreCase)}");
+        }
+
+        private static string DiscoveryBodyKind(string html)
+        {
+            if (string.IsNullOrWhiteSpace(html)) return "empty";
+            if (html.IndexOf("cf-chl-", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                html.IndexOf("challenge-platform", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                html.IndexOf("just a moment", StringComparison.OrdinalIgnoreCase) >= 0) return "challenge";
+            if (Regex.IsMatch(html, @"\bid\s*=\s*['""]browserItemList['""]", RegexOptions.IgnoreCase)) return "ranking";
+            if (Regex.IsMatch(html, @"\bid\s*=\s*['""]tagList['""]", RegexOptions.IgnoreCase)) return "tags";
+            if (Regex.IsMatch(html, @"<form\b[^>]*(?:/login|id\s*=\s*['""]login)", RegexOptions.IgnoreCase)) return "login";
+            return "other";
+        }
+
         public async Task<List<Watching>> Watching()
         {
             var url = $"{HOST}/user/{_bgmOAuth.MyToken.UserId}/collection"
@@ -306,15 +551,27 @@ namespace Bangumi.Api.Services
                 if (cached != null) return cached;
             }
 
-            var url = $"{HOST}/user/{_bgmOAuth.MyToken.UserId}/collections/{subjectType.GetValue()}"
+            var userId = _bgmOAuth.MyToken.UserId;
+            var accessToken = _bgmOAuth.MyToken.Token;
+            var readVersion = GetUserCollectionReadVersion();
+            var result = await ReadCollectionWithWebsiteFallbackAsync(
+                () => FetchCollectionPreviewApiAsync(userId, subjectType),
+                () => FetchCollectionPreviewWebsiteAsync(userId.ToString(), subjectType), "preview");
+            if (!IsCurrentUserRead(readVersion, userId, accessToken))
+                throw new OperationCanceledException("登录用户或收藏数据已改变。");
+            return _bgmCache.UpdateCollections(subjectType, result);
+        }
+
+        private async Task<CollectionE> FetchCollectionPreviewApiAsync(int userId, SubjectType subjectType)
+        {
+            var url = $"{HOST}/user/{userId}/collections/{subjectType.GetValue()}"
                 .SetQueryParams(new
                 {
                     app_id = _bgmOAuth.ClientId,
                     max_results = 5
                 }).ToString();
-            var result = (await GetReadOnlyJsonAsync<List<CollectionE>>(url))?.FirstOrDefault()
-                ?? new CollectionE { Type = (int)subjectType, Name = subjectType.GetDesc(), Collects = new List<Collection>() };
-            result.Collects ??= new List<Collection>();
+            var result = (await GetReadOnlyJsonAsync<List<CollectionE>>(url))?.FirstOrDefault();
+            if (result?.Collects == null) throw new FormatException("收藏概览响应无效。");
             foreach (var group in result.Collects)
             {
                 group.Items ??= new List<SubjectBaseE>();
@@ -327,24 +584,34 @@ namespace Bangumi.Api.Services
                     item.ShowCollectionDetails = false;
                 }
             }
-            return _bgmCache.UpdateCollections(subjectType, result);
+            return result;
         }
 
         public async Task<Collection> Collections(SubjectType subjectType, CollectionStatusType status, int offset, int limit)
         {
-            var user = await User();
-            if (string.IsNullOrWhiteSpace(user?.UserName))
+            var userId = _bgmOAuth.MyToken?.UserId ?? 0;
+            if (userId <= 0) throw new InvalidOperationException("请先登录 Bangumi 账号。");
+            var accessToken = _bgmOAuth.MyToken.Token;
+            var readVersion = GetUserCollectionReadVersion();
+            var result = await ReadCollectionWithWebsiteFallbackAsync(async () =>
             {
-                throw new InvalidOperationException("Unable to resolve the current Bangumi username.");
-            }
-            return await FetchCollectionsPageAsync(user.UserName, subjectType, status, offset, limit);
+                var user = await User();
+                if (string.IsNullOrWhiteSpace(user?.UserName))
+                    throw new InvalidOperationException("Unable to resolve the current Bangumi username.");
+                return await FetchCollectionsPageAsync(user.UserName, subjectType, status, offset, limit);
+            }, () => FetchCollectionsWebsiteAsync(userId.ToString(), subjectType, status, offset, limit), "page");
+            if (!IsCurrentUserRead(readVersion, userId, accessToken))
+                throw new OperationCanceledException("登录用户或收藏数据已改变。");
+            return result;
         }
 
         public Task<Collection> Collections(string username, SubjectType subjectType, CollectionStatusType status, int offset, int limit)
         {
             if (string.IsNullOrWhiteSpace(username))
                 throw new ArgumentException("A Bangumi username is required.", nameof(username));
-            return FetchCollectionsPageAsync(username, subjectType, status, offset, limit);
+            return ReadCollectionWithWebsiteFallbackAsync(
+                () => FetchCollectionsPageAsync(username, subjectType, status, offset, limit),
+                () => FetchCollectionsWebsiteAsync(username, subjectType, status, offset, limit), "user-page");
         }
 
         public async Task<UserProfileHtml> UserProfile(string username)
@@ -992,9 +1259,354 @@ namespace Bangumi.Api.Services
             catch (Exception ex)
             {
                 Bangumi.Api.Common.DebugOutput.WriteLine(
-                    $"[{logPrefix}] AUTHENTICATED_JSON_FAILED host={uri.Host} path={uri.AbsolutePath} type={ex.GetType().Name}");
+                    $"[{logPrefix}] AUTHENTICATED_JSON_FAILED host={uri.Host} path={SanitizeApiPath(uri)} type={ex.GetType().Name}");
                 throw;
             }
+        }
+
+        private async Task<ApiJsonReadResult<T>> GetReadOnlyApiJsonResultAsync<T>(Uri uri, string logPrefix)
+        {
+            var mode = UseEchForApi ? "ECH" : "System";
+            try
+            {
+                var response = await SendEchApiAsync(uri, "GET", allowNotFound: true);
+                if (response.StatusCode == (int)HttpStatusCode.NotFound)
+                    return new ApiJsonReadResult<T> { NotFound = true };
+                return new ApiJsonReadResult<T>
+                {
+                    Value = JsonSerializer.Deserialize<T>(
+                        Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>()), ReadOnlyApiJsonOptions)
+                };
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[{logPrefix}] REQUEST_FAILED mode={mode} host={uri.Host} path={SanitizeApiPath(uri)} type={ex.GetType().Name}");
+                throw;
+            }
+        }
+
+        private async Task<ApiJsonReadResult<T>> GetAuthenticatedApiJsonResultAsync<T>(Uri uri, string logPrefix, string accessToken = null)
+        {
+            if (_apiTransportOverride == null)
+                throw new InvalidOperationException("A selected transport is required for authenticated Bangumi API requests.");
+            if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
+                throw new InvalidOperationException("An authenticated Bangumi session is required for this request.");
+
+            var mode = UseEchForApi ? "ECH" : "System";
+            try
+            {
+                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["User-Agent"] = "Bangumi UWP",
+                    ["Accept"] = "application/json",
+                    ["Authorization"] = $"Bearer {accessToken ?? _bgmOAuth.MyToken.Token}"
+                };
+                var response = await _apiTransportOverride(uri, "GET", headers, null);
+                if (response == null)
+                    throw new InvalidOperationException("Bangumi API returned no response.");
+                if (response.StatusCode == (int)HttpStatusCode.Unauthorized)
+                {
+                    await _bgmOAuth.CheckToken();
+                    throw new BgmTokenRefreshedException("Token refreshed.");
+                }
+                if (response.StatusCode == (int)HttpStatusCode.NotFound)
+                    return new ApiJsonReadResult<T> { NotFound = true };
+                if (response.StatusCode < 200 || response.StatusCode > 299)
+                    throw new HttpRequestException($"Bangumi API request failed with HTTP {response.StatusCode}.");
+                return new ApiJsonReadResult<T>
+                {
+                    Value = JsonSerializer.Deserialize<T>(
+                        Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>()), ReadOnlyApiJsonOptions)
+                };
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[{logPrefix}] REQUEST_FAILED mode={mode} host={uri.Host} path={SanitizeApiPath(uri)} type={ex.GetType().Name}");
+                throw;
+            }
+        }
+
+        private static string SanitizeApiPath(Uri uri)
+        {
+            var segments = uri?.AbsolutePath?.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
+            if (segments.Length >= 2 && string.Equals(segments[0], "user", StringComparison.OrdinalIgnoreCase))
+                segments[1] = "{user}";
+            if (segments.Length >= 3 && string.Equals(segments[0], "v0", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(segments[1], "users", StringComparison.OrdinalIgnoreCase))
+                segments[2] = "{user}";
+            return "/" + string.Join("/", segments);
+        }
+
+        private async Task<T> ReadUserDataWithFallbackAsync<T>(
+            string section,
+            string primaryName,
+            Func<Task<T>> primaryRequest,
+            string fallbackName,
+            Func<Task<T>> fallbackRequest,
+            Action<T> validate,
+            Func<T, string> describe,
+            long readVersion,
+            int userId,
+            string accessToken,
+            CancellationToken cancellationToken)
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var transportMode = UseEchForApi ? "ECH" : "System";
+            bool IsCurrent() => IsCurrentUserRead(readVersion, userId, accessToken);
+            var primaryTask = RunUserReadCandidateAsync(section, primaryName, primaryRequest, validate, transportMode);
+            var timeoutTask = Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+            var first = await Task.WhenAny(primaryTask, timeoutTask);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsCurrent()) throw new OperationCanceledException("登录用户或收藏数据已改变。");
+
+            Exception primaryFailure = null;
+            Exception firstFallbackFailure = null;
+            string fallbackReason;
+            if (first == primaryTask)
+            {
+                try
+                {
+                    var result = await primaryTask;
+                    validate(result);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!IsCurrent()) throw new OperationCanceledException("登录用户或收藏数据已改变。");
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.UserRead] SELECTED section={section} source={primaryName} transport={transportMode} fallback_reason=none elapsed_ms={timer.ElapsedMilliseconds} integrity=valid {describe(result)}");
+                    return result;
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested && IsCurrent() && !IsAuthorizationReadFailure(ex))
+                {
+                    primaryFailure = ex;
+                    fallbackReason = "primary_failed_" + ex.GetType().Name;
+                }
+                catch (Exception) when (cancellationToken.IsCancellationRequested || !IsCurrent())
+                {
+                    throw new OperationCanceledException("登录用户或收藏数据已改变。", cancellationToken);
+                }
+            }
+            else
+            {
+                fallbackReason = "primary_slow_5s";
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsCurrent()) throw new OperationCanceledException("登录用户或收藏数据已改变。");
+            Bangumi.Api.Common.DebugOutput.WriteLine(
+                $"[Subject.UserRead] FALLBACK_START section={section} primary={primaryName} fallback={fallbackName} transport={transportMode} reason={fallbackReason} elapsed_ms={timer.ElapsedMilliseconds}");
+            var fallbackTask = RunUserReadCandidateAsync(section, fallbackName, fallbackRequest, validate, transportMode);
+            var cancellationTask = Task.Delay(Timeout.Infinite, cancellationToken);
+            var winner = await Task.WhenAny(primaryTask, fallbackTask, cancellationTask);
+            if (winner == cancellationTask)
+            {
+                ObserveLateReadTask(primaryTask);
+                ObserveLateReadTask(fallbackTask);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsCurrent()) throw new OperationCanceledException("登录用户或收藏数据已改变。");
+
+            if (winner == primaryTask)
+            {
+                try
+                {
+                    var result = await primaryTask;
+                    validate(result);
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.UserRead] SELECTED section={section} source={primaryName} transport={transportMode} fallback_reason={fallbackReason} elapsed_ms={timer.ElapsedMilliseconds} integrity=valid {describe(result)}");
+                    ObserveLateReadTask(fallbackTask);
+                    return result;
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested && IsCurrent() && !IsAuthorizationReadFailure(ex))
+                {
+                    primaryFailure = ex;
+                }
+                catch (Exception) when (cancellationToken.IsCancellationRequested || !IsCurrent())
+                {
+                    throw new OperationCanceledException("登录用户或收藏数据已改变。", cancellationToken);
+                }
+            }
+            else
+            {
+                try
+                {
+                    var result = await fallbackTask;
+                    validate(result);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!IsCurrent()) throw new OperationCanceledException("登录用户或收藏数据已改变。");
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.UserRead] SELECTED section={section} source={fallbackName} transport={transportMode} fallback_reason={fallbackReason} elapsed_ms={timer.ElapsedMilliseconds} integrity=valid {describe(result)}");
+                    ObserveLateReadTask(primaryTask);
+                    return result;
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested && IsCurrent() && !(ex is BgmTokenRefreshedException))
+                {
+                    firstFallbackFailure = ex;
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.UserRead] CANDIDATE_FAILED section={section} source={fallbackName} transport={transportMode} elapsed_ms={timer.ElapsedMilliseconds} integrity=failed type={ex.GetType().Name}");
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.UserRead] WAIT_PRIMARY section={section} fallback_failed=true elapsed_ms={timer.ElapsedMilliseconds}");
+                }
+                catch (Exception) when (cancellationToken.IsCancellationRequested || !IsCurrent())
+                {
+                    throw new OperationCanceledException("登录用户或收藏数据已改变。", cancellationToken);
+                }
+            }
+
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var remainingTask = winner == primaryTask ? fallbackTask : primaryTask;
+                if (await Task.WhenAny(remainingTask, cancellationTask) == cancellationTask)
+                {
+                    ObserveLateReadTask(remainingTask);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+                var result = await remainingTask;
+                validate(result);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsCurrent()) throw new OperationCanceledException("登录用户或收藏数据已改变。");
+                var source = winner == primaryTask ? fallbackName : primaryName;
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.UserRead] SELECTED section={section} source={source} transport={transportMode} fallback_reason={fallbackReason} elapsed_ms={timer.ElapsedMilliseconds} integrity=valid {describe(result)}");
+                return result;
+            }
+            catch (Exception fallbackFailure) when (!cancellationToken.IsCancellationRequested && IsCurrent() && !IsAuthorizationReadFailure(fallbackFailure))
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.UserRead] FAILED section={section} primary={primaryName} fallback={fallbackName} transport={transportMode} elapsed_ms={timer.ElapsedMilliseconds} integrity=failed primary_type={primaryFailure?.GetType().Name ?? "unknown"} fallback_type={fallbackFailure.GetType().Name}");
+                throw new AggregateException($"{section}主接口和备用接口均未返回有效数据。", primaryFailure ?? fallbackFailure, firstFallbackFailure ?? fallbackFailure);
+            }
+        }
+
+        private static bool IsAuthorizationReadFailure(Exception exception)
+        {
+            if (exception is BgmTokenRefreshedException) return true;
+            if (exception is FlurlHttpException flurl &&
+                (flurl.StatusCode == (int)HttpStatusCode.Unauthorized || flurl.StatusCode == (int)HttpStatusCode.Forbidden)) return true;
+            if (exception is HttpRequestException request &&
+                (request.Message.IndexOf("HTTP 401", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 request.Message.IndexOf("HTTP 403", StringComparison.OrdinalIgnoreCase) >= 0)) return true;
+            return false;
+        }
+
+        private static async Task<T> RunUserReadCandidateAsync<T>(string section, string source, Func<Task<T>> request,
+            Action<T> validate, string transportMode)
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var result = await request();
+                validate(result);
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.UserRead] CANDIDATE section={section} source={source} transport={transportMode} elapsed_ms={timer.ElapsedMilliseconds} integrity=valid");
+                return result;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.UserRead] CANDIDATE section={section} source={source} transport={transportMode} elapsed_ms={timer.ElapsedMilliseconds} integrity=failed type={ex.GetType().Name}");
+                throw;
+            }
+        }
+
+        private long GetUserCollectionReadVersion() => Interlocked.Read(ref _userCollectionReadVersion);
+
+        public long UserDataReadVersion => GetUserCollectionReadVersion();
+
+        private long MarkUserCollectionChanged()
+        {
+            lock (_userCollectionReadSync)
+                return Interlocked.Increment(ref _userCollectionReadVersion);
+        }
+
+        private bool IsCurrentUserRead(long readVersion, int userId, string accessToken = null) =>
+            _bgmOAuth.IsLogin && _bgmOAuth.MyToken != null && _bgmOAuth.MyToken.UserId == userId &&
+            (accessToken == null || string.Equals(_bgmOAuth.MyToken.Token, accessToken, StringComparison.Ordinal)) &&
+            GetUserCollectionReadVersion() == readVersion;
+
+        private async Task<T> ReadCollectionWithWebsiteFallbackAsync<T>(Func<Task<T>> primaryRead, Func<Task<T>> websiteRead, string section)
+        {
+            var primary = primaryRead();
+            if (await Task.WhenAny(primary, Task.Delay(TimeSpan.FromSeconds(2))) == primary)
+            {
+                try { return await primary; }
+                catch (Exception ex)
+                {
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Collection.Read] PRIMARY_FAILED section={section} type={ex.GetType().Name}");
+                }
+            }
+            var website = websiteRead();
+            var pending = new List<Task<T>> { primary, website };
+            var failures = new List<Exception>();
+            while (pending.Count > 0)
+            {
+                var completed = await Task.WhenAny(pending);
+                pending.Remove(completed);
+                try
+                {
+                    var result = await completed;
+                    foreach (var remaining in pending) ObserveLateReadTask(remaining);
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Collection.Read] SELECTED section={section} source={(completed == primary ? "api" : "website")}");
+                    return result;
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(ex);
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Collection.Read] CANDIDATE_FAILED section={section} source={(completed == primary ? "api" : "website")} type={ex.GetType().Name}");
+                }
+            }
+            throw new AggregateException("API 和网页收藏读取均失败。", failures);
+        }
+
+        private async Task<CollectionE> FetchCollectionPreviewWebsiteAsync(string username, SubjectType subjectType)
+        {
+            var statuses = new[] { CollectionStatusType.Wish, CollectionStatusType.Collect, CollectionStatusType.Do,
+                CollectionStatusType.OnHold, CollectionStatusType.Dropped };
+            var tasks = statuses.Select(status => FetchCollectionsWebsiteAsync(username, subjectType, status, 0, 5)).ToArray();
+            var groups = await Task.WhenAll(tasks);
+            foreach (var group in groups)
+                foreach (var item in group.Items) item.ShowCollectionDetails = false;
+            return new CollectionE { Type = (int)subjectType, Name = subjectType.GetDesc(), Collects = groups.ToList() };
+        }
+
+        private async Task<Collection> FetchCollectionsWebsiteAsync(string username, SubjectType subjectType,
+            CollectionStatusType status, int offset, int limit)
+        {
+            if (offset < 0 || limit <= 0) throw new ArgumentOutOfRangeException(nameof(offset));
+            const int websitePageSize = 24;
+            var firstPage = offset / websitePageSize + 1;
+            var skip = offset % websitePageSize;
+            var items = new List<SubjectBaseE>();
+            int? total = null;
+            for (var page = firstPage; items.Count < skip + limit; page++)
+            {
+                var uri = new Uri($"https://bgm.tv/{subjectType.GetValue()}/list/{Uri.EscapeDataString(username)}/{status.GetValue()}?page={page}");
+                string html;
+                if (_bgmOAuth.IsLogin)
+                {
+                    try { html = await GetAuthenticatedHtmlAsync(uri, "Collection.Website"); }
+                    catch { html = await GetPublicHtmlAsync(uri, "Collection.Website.Public"); }
+                }
+                else html = await GetPublicHtmlAsync(uri, "Collection.Website");
+                var parsed = UserCollectionHtmlParser.Parse(html, subjectType, status);
+                if (total.HasValue && total.Value != parsed.Count)
+                    throw new InvalidOperationException("读取期间收藏数量发生变化，请刷新重试。");
+                total = parsed.Count;
+                items.AddRange(parsed.Items);
+                if (parsed.Items.Count == 0 || page * websitePageSize >= total.Value) break;
+                if (parsed.Items.Count != websitePageSize)
+                    throw new FormatException("收藏网页分页不完整。");
+            }
+            var selected = items.Skip(skip).Take(limit).ToList();
+            if (selected.Count != Math.Min(limit, Math.Max(0, (total ?? 0) - offset)))
+                throw new FormatException("收藏网页返回的条目数量不完整。");
+            return new Collection
+            {
+                Status = new CollectionStatus { Id = status, Type = status.GetValue(), Name = status.GetDesc(subjectType) },
+                Count = total ?? 0, Items = selected, FetchedOffset = offset, FetchedCount = selected.Count
+            };
         }
 
         private async Task<Collection> FetchCollectionsPageAsync(string username, SubjectType subjectType, CollectionStatusType status, int offset, int limit)
@@ -1008,6 +1620,7 @@ namespace Bangumi.Api.Services
                     offset
                 }).ToString();
             var page = await GetReadOnlyJsonAsync<PagedUserCollection>(url);
+            if (page?.Data == null) throw new FormatException("收藏分页响应无效。");
             var collection = new Collection
             {
                 Status = new CollectionStatus
@@ -1047,18 +1660,106 @@ namespace Bangumi.Api.Services
         /// </summary>
         /// <param name="subjectId"></param>
         /// <returns></returns>
+        private static async Task<T> TraceSubjectLoadAsync<T>(string stage, Func<Task<T>> operation)
+        {
+#if BANGUMI_DEBUG_OUTPUT
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.Load] START stage={stage}");
+            try
+            {
+                var task = operation();
+                if (await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(10))) != task)
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.Load] SLOW stage={stage} elapsed_ms={timer.ElapsedMilliseconds}");
+                var result = await task;
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.Load] DONE stage={stage} elapsed_ms={timer.ElapsedMilliseconds}");
+                return result;
+            }
+            catch (Exception ex)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.Load] FAILED stage={stage} elapsed_ms={timer.ElapsedMilliseconds} type={ex.GetType().Name} hresult=0x{ex.HResult:X8}");
+                throw;
+            }
+#else
+            return await operation();
+#endif
+        }
+
+        public async Task<SubjectLarge> SubjectCore(string subjectId)
+        {
+            var url = $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}";
+            var dto = await TraceSubjectLoadAsync("core", () => GetReadOnlyJsonAsync<V0Subject>(url));
+            if (dto == null || dto.Id <= 0 || !int.TryParse(subjectId, out var expectedId) || dto.Id != expectedId)
+                throw new InvalidOperationException("条目资料无效。");
+            dto.Images?.ConvertImageHttpToHttps();
+            return new SubjectLarge
+            {
+                Id = dto.Id, Type = dto.Type, Name = WebUtility.HtmlDecode(dto.Name),
+                NameCn = WebUtility.HtmlDecode(dto.NameCn), Summary = dto.Summary,
+                AirDate = dto.Date, Images = dto.Images, EpsCount = dto.Eps,
+                VolsCount = dto.Volumes, Rank = dto.Rating?.Rank ?? 0,
+                Rating = dto.Rating, Collection = dto.Collection, Tags = dto.Tags
+            };
+        }
+
+        public async Task<SubjectLarge> SubjectCoreWithFallback(string subjectId)
+        {
+            var primary = SubjectCore(subjectId);
+            if (await Task.WhenAny(primary, Task.Delay(TimeSpan.FromSeconds(1))) == primary)
+            {
+                try { return await primary; }
+                catch (Exception ex)
+                {
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.CoreFallback] primary_failed type={ex.GetType().Name}");
+                }
+            }
+
+            var fallback = GetLegacySubjectLargeAsync(subjectId);
+            var pending = new List<Task<SubjectLarge>> { primary, fallback };
+            var failures = new List<Exception>();
+            while (pending.Count > 0)
+            {
+                var completed = await Task.WhenAny(pending);
+                pending.Remove(completed);
+                try
+                {
+                    var subject = await completed;
+                    if (completed == fallback && (!Enum.IsDefined(typeof(SubjectType), subject.Type) ||
+                        (string.IsNullOrWhiteSpace(subject.Name) && string.IsNullOrWhiteSpace(subject.NameCn))))
+                        throw new FormatException("旧版条目基础资料不适用于备用读取。");
+                    subject.Images?.ConvertImageHttpToHttps();
+                    subject.Name = WebUtility.HtmlDecode(subject.Name);
+                    subject.NameCn = WebUtility.HtmlDecode(subject.NameCn);
+                    foreach (var remaining in pending) ObserveLateReadTask(remaining);
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.CoreFallback] SELECTED source={(completed == primary ? "v0" : "legacy-large")}");
+                    return subject;
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(ex);
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.CoreFallback] CANDIDATE_FAILED source={(completed == primary ? "v0" : "legacy-large")} type={ex.GetType().Name}");
+                }
+            }
+            throw new AggregateException("条目基础资料读取失败。", failures);
+        }
+
+        public Task<List<Episode>> SubjectEpisodes(string subjectId, CancellationToken cancellationToken = default(CancellationToken)) =>
+            GetAllEpisodesAsync(subjectId, cancellationToken);
+        public void StoreSubject(string subjectId, SubjectLarge subject) => _bgmCache.UpdateSubject(subjectId, subject);
+        public void StoreProgress(string subjectId, Progress progress) => _bgmCache.UpdateProgress(subjectId, progress);
+        public void StoreStatus(string subjectId, CollectionStatusE status) => _bgmCache.UpdateStatus(subjectId, status);
+
         public async Task<SubjectLarge> Subject(string subjectId)
         {
             var url = $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}";
-            var dto = await GetReadOnlyJsonAsync<V0Subject>(url);
+            var dto = await TraceSubjectLoadAsync("core", () => GetReadOnlyJsonAsync<V0Subject>(url));
             if (dto == null) return null;
 
-            var relatedPersonsTask = GetReadOnlyJsonAsync<List<V0RelatedPerson>>(
-                $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}/persons");
-            var relatedCharactersTask = GetReadOnlyJsonAsync<List<V0RelatedCharacter>>(
-                $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}/characters");
-            var episodesTask = GetAllEpisodesAsync(subjectId);
-            var relatedBlogsTask = GetRelatedBlogsAsync(subjectId);
+            var relatedPersonsTask = TraceSubjectLoadAsync("persons", () => GetReadOnlyJsonAsync<List<V0RelatedPerson>>(
+                $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}/persons"));
+            var relatedCharactersTask = TraceSubjectLoadAsync("characters", () => GetReadOnlyJsonAsync<List<V0RelatedCharacter>>(
+                $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}/characters"));
+            var episodesTask = TraceSubjectLoadAsync("episodes", () => GetAllEpisodesAsync(subjectId));
+            var relatedBlogsTask = TraceSubjectLoadAsync("blogs", () => GetRelatedBlogsAsync(subjectId));
             await Task.WhenAll(relatedPersonsTask, relatedCharactersTask, episodesTask, relatedBlogsTask);
 
             var relatedPersons = relatedPersonsTask.Result ?? new List<V0RelatedPerson>();
@@ -1154,25 +1855,104 @@ namespace Bangumi.Api.Services
 
         public async Task<MonoDetail> MonoDetail(int id, bool isCharacter)
         {
-            var detail = await GetReadOnlyJsonAsync<MonoDetail>(MonoApiPath(id, isCharacter));
-            if (detail != null) detail.Images?.ConvertImageHttpToHttps();
-            return detail;
+            return await ReadMonoWithWebsiteFallbackAsync(async () =>
+            {
+                var detail = await GetReadOnlyJsonAsync<MonoDetail>(MonoApiPath(id, isCharacter));
+                if (detail == null || detail.Id != id || string.IsNullOrWhiteSpace(detail.Name))
+                    throw new FormatException("人物资料响应无效。");
+                detail.Images?.ConvertImageHttpToHttps();
+                return detail;
+            }, async () => MonoWebsiteHtmlParser.Detail(await GetMonoWebsiteMainAsync(id, isCharacter), id, isCharacter), "detail");
         }
 
         public async Task<List<MonoRelatedSubject>> MonoSubjects(int id, bool isCharacter)
         {
-            var items = await GetReadOnlyJsonAsync<List<MonoRelatedSubject>>(MonoApiPath(id, isCharacter) + "/subjects");
-            foreach (var item in items ?? new List<MonoRelatedSubject>())
-                if (item.Image != null && item.Image.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
-                    item.Image = "https://" + item.Image.Substring(7);
-            return items ?? new List<MonoRelatedSubject>();
+            return (await MonoSubjectsWithFallback(id, isCharacter)).Items;
+        }
+
+        public Task<MonoSubjectPage> MonoSubjectsWithFallback(int id, bool isCharacter)
+        {
+            return ReadMonoWithWebsiteFallbackAsync(async () =>
+            {
+                var items = await GetReadOnlyJsonAsync<List<MonoRelatedSubject>>(MonoApiPath(id, isCharacter) + "/subjects");
+                if (items == null) throw new FormatException("人物关联作品响应为空。");
+                foreach (var item in items)
+                    if (item.Image != null && item.Image.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                        item.Image = "https://" + item.Image.Substring(7);
+                return new MonoSubjectPage { Items = items };
+            }, async () => isCharacter
+                ? new MonoSubjectPage { Items = MonoWebsiteHtmlParser.CharacterSubjects(await GetMonoWebsiteMainAsync(id, true), id), FromWebsite = true }
+                : await MonoWebsiteSubjectsPage(id, 1), "subjects");
+        }
+
+        public async Task<MonoSubjectPage> MonoWebsiteSubjectsPage(int id, int page)
+        {
+            if (id <= 0 || page <= 0) throw new ArgumentOutOfRangeException();
+            var uri = new Uri($"https://bgm.tv/person/{id}/works?sort=title&page={page}");
+            var html = await GetPublicHtmlAsync(uri, "Mono.Website.Works");
+            return MonoWebsiteHtmlParser.PersonWorks(html, id, page);
         }
 
         public async Task<List<MonoRelatedPerson>> MonoPeople(int id, bool isCharacter)
         {
-            var items = await GetReadOnlyJsonAsync<List<MonoRelatedPerson>>(MonoApiPath(id, isCharacter) + (isCharacter ? "/persons" : "/characters"));
-            foreach (var item in items ?? new List<MonoRelatedPerson>()) item.Images?.ConvertImageHttpToHttps();
-            return items ?? new List<MonoRelatedPerson>();
+            return await ReadMonoWithWebsiteFallbackAsync(async () =>
+            {
+                var items = await GetReadOnlyJsonAsync<List<MonoRelatedPerson>>(MonoApiPath(id, isCharacter) + (isCharacter ? "/persons" : "/characters"));
+                if (items == null) throw new FormatException("人物关联响应为空。");
+                foreach (var item in items) item.Images?.ConvertImageHttpToHttps();
+                return items;
+            }, async () =>
+            {
+                if (isCharacter) return MonoWebsiteHtmlParser.CharacterActors(await GetMonoWebsiteMainAsync(id, true), id);
+                var html = await GetPublicHtmlAsync(new Uri($"https://bgm.tv/person/{id}/works/voice"), "Mono.Website.Voices");
+                return MonoWebsiteHtmlParser.PersonVoices(html, id);
+            }, "people");
+        }
+
+        private async Task<string> GetMonoWebsiteMainAsync(int id, bool isCharacter)
+        {
+            if (id <= 0) throw new ArgumentOutOfRangeException(nameof(id));
+            var kind = isCharacter ? "character" : "person";
+            var key = kind + "/" + id + "|" + (UseEchForApi ? "ECH" : "System");
+            var entry = _monoWebsiteRequests.GetOrAdd(key, _ => new Lazy<Task<string>>(
+                () => GetPublicHtmlAsync(new Uri($"https://bgm.tv/{kind}/{id}"), "Mono.Website.Main"), LazyThreadSafetyMode.ExecutionAndPublication));
+            try { return await entry.Value; }
+            finally
+            {
+                if (_monoWebsiteRequests.TryGetValue(key, out var current) && ReferenceEquals(current, entry))
+                    _monoWebsiteRequests.TryRemove(key, out _);
+            }
+        }
+
+        private async Task<T> ReadMonoWithWebsiteFallbackAsync<T>(Func<Task<T>> primaryRead, Func<Task<T>> websiteRead, string section)
+        {
+            var primary = primaryRead();
+            if (await Task.WhenAny(primary, Task.Delay(TimeSpan.FromSeconds(2))) == primary)
+            {
+                try { return await primary; }
+                catch (Exception ex) { Bangumi.Api.Common.DebugOutput.WriteLine($"[Mono.Read] PRIMARY_FAILED section={section} type={ex.GetType().Name}"); }
+            }
+            var website = websiteRead();
+            var pending = new List<Task<T>> { primary, website };
+            var failures = new List<Exception>();
+            while (pending.Count > 0)
+            {
+                var completed = await Task.WhenAny(pending);
+                pending.Remove(completed);
+                try
+                {
+                    var result = await completed;
+                    foreach (var other in pending) ObserveLateReadTask(other);
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Mono.Read] SELECTED section={section} source={(completed == primary ? "api" : "website")}");
+                    return result;
+                }
+                catch (Exception ex)
+                {
+                    failures.Add(ex);
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Mono.Read] CANDIDATE_FAILED section={section} source={(completed == primary ? "api" : "website")} type={ex.GetType().Name}");
+                }
+            }
+            throw new AggregateException("人物资料 API 与网页读取均失败。", failures);
         }
 
         private async Task<(bool IsCollected, Uri Action)> GetMonoCollectionActionAsync(int id, bool isCharacter)
@@ -1325,6 +2105,7 @@ namespace Bangumi.Api.Services
         {
             var items = await GetReadOnlyJsonAsync<List<V0RelatedCharacter>>(
                 $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}/characters");
+            if (items == null) throw new FormatException("角色资料响应为空。");
             return (items ?? new List<V0RelatedCharacter>()).Select(character =>
             {
                 character.Images?.ConvertImageHttpToHttps();
@@ -1346,6 +2127,7 @@ namespace Bangumi.Api.Services
         {
             var items = await GetReadOnlyJsonAsync<List<V0RelatedPerson>>(
                 $"{HOST}/v0/subjects/{Uri.EscapeDataString(subjectId)}/persons");
+            if (items == null) throw new FormatException("演职资料响应为空。");
             return (items ?? new List<V0RelatedPerson>()).Select(person =>
             {
                 person.Images?.ConvertImageHttpToHttps();
@@ -1368,18 +2150,62 @@ namespace Bangumi.Api.Services
             return UserBlogsHtmlParser.ParseSubjectReviews(html);
         }
 
-        private async Task<List<Blog>> GetRelatedBlogsAsync(string subjectId)
+        public Task<List<Blog>> SubjectBlogPreview(string subjectId) => GetRelatedBlogsAsync(subjectId, true);
+
+        private async Task<SubjectLarge> GetLegacySubjectLargeAsync(string subjectId)
+        {
+            var accountId = _bgmOAuth.IsLogin && _bgmOAuth.MyToken != null ? _bgmOAuth.MyToken.UserId : 0;
+            var key = subjectId + "|" + accountId + "|" + (UseEchForApi ? "ECH" : "System");
+            var request = _legacySubjectLargeRequests.GetOrAdd(key, _ => new Lazy<Task<SubjectLarge>>(
+                () => FetchLegacySubjectLargeAsync(subjectId), LazyThreadSafetyMode.ExecutionAndPublication));
+            try
+            {
+                var subject = await request.Value;
+                if (_legacySubjectLargeCleanupScheduled.TryAdd(key, 0))
+                    _ = RemoveLegacySubjectLargeAfterDelayAsync(key, request);
+                return subject;
+            }
+            catch
+            {
+                if (_legacySubjectLargeRequests.TryGetValue(key, out var current) && ReferenceEquals(current, request))
+                    _legacySubjectLargeRequests.TryRemove(key, out _);
+                throw;
+            }
+        }
+
+        private async Task<SubjectLarge> FetchLegacySubjectLargeAsync(string subjectId)
         {
             var uri = new Uri($"{HOST}/subject/{Uri.EscapeDataString(subjectId)}?responseGroup=large");
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var mode = UseEchForApi ? "ECH" : "System";
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.Large] START subjectId={subjectId} mode={mode}");
+            var subject = _bgmOAuth.IsLogin
+                ? await GetAuthenticatedApiJsonAsync<SubjectLarge>(uri, "Subject.Large")
+                : await GetPublicJsonAsync<SubjectLarge>(uri, "Subject.Large");
+            if (subject == null || !int.TryParse(subjectId, out var expectedId) || subject.Id != expectedId)
+                throw new FormatException("旧版 large 条目响应无效。");
+            Bangumi.Api.Common.DebugOutput.WriteLine(
+                $"[Subject.Large] DONE subjectId={subjectId} mode={mode} elapsed_ms={timer.ElapsedMilliseconds} eps_present={subject.Eps != null} eps_count={subject.Eps?.Count ?? 0} declared_eps_count={subject.EpsCount} blogs_count={subject.Blogs?.Count ?? 0}");
+            return subject;
+        }
+
+        private async Task RemoveLegacySubjectLargeAfterDelayAsync(string key, Lazy<Task<SubjectLarge>> request)
+        {
+            await Task.Delay(TimeSpan.FromMinutes(2));
+            if (_legacySubjectLargeRequests.TryGetValue(key, out var current) && ReferenceEquals(current, request))
+                _legacySubjectLargeRequests.TryRemove(key, out _);
+            _legacySubjectLargeCleanupScheduled.TryRemove(key, out _);
+        }
+
+        private async Task<List<Blog>> GetRelatedBlogsAsync(string subjectId, bool propagateFailure = false)
+        {
             List<Blog> blogs = null;
             try
             {
                 // The legacy large subject response still exposes the website's related blog comments.
                 // An authenticated API request applies the account's Bangumi R18 permission.
                 // Anonymous reads retain the public endpoint behavior for ordinary subjects.
-                var legacySubject = _bgmOAuth.IsLogin
-                    ? await GetAuthenticatedApiJsonAsync<SubjectLarge>(uri, "Subject.RelatedBlogs")
-                    : await GetPublicJsonAsync<SubjectLarge>(uri, "Subject.RelatedBlogs");
+                var legacySubject = await GetLegacySubjectLargeAsync(subjectId);
                 blogs = legacySubject?.Blogs;
             }
             catch (Exception apiException)
@@ -1415,6 +2241,8 @@ namespace Bangumi.Api.Services
                     {
                         html = await GetPublicHtmlAsync(reviewsUri, "Subject.RelatedBlogs.Reviews");
                     }
+                    if (propagateFailure && !Regex.IsMatch(html ?? string.Empty, @"\bid\s*=\s*['""]columnA['""]", RegexOptions.IgnoreCase))
+                        throw new FormatException("评论页面内容无效。");
                     blogs = UserBlogsHtmlParser.ParseSubjectReviews(html);
                     Bangumi.Api.Common.DebugOutput.WriteLine(
                         $"[Subject.RelatedBlogs] REVIEWS_FALLBACK subjectId={subjectId} count={blogs.Count}");
@@ -1423,6 +2251,7 @@ namespace Bangumi.Api.Services
                 {
                     Bangumi.Api.Common.DebugOutput.WriteLine(
                         $"[Subject.RelatedBlogs] REVIEWS_FALLBACK_FAILED subjectId={subjectId} type={fallbackException.GetType().Name}");
+                    if (propagateFailure) throw;
                     return null;
                 }
             }
@@ -1442,17 +2271,124 @@ namespace Bangumi.Api.Services
             {
                 Bangumi.Api.Common.DebugOutput.WriteLine(
                     $"[Subject.RelatedBlogs] LOAD_FAILED subjectId={subjectId} type={ex.GetType().Name}");
+                if (propagateFailure) throw;
                 return null;
             }
         }
 
-        private async Task<List<Episode>> GetAllEpisodesAsync(string subjectId)
+        private async Task<List<Episode>> GetAllEpisodesAsync(string subjectId, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var largeTask = GetLegacySubjectLargeAsync(subjectId);
+            if (largeTask.Status == TaskStatus.RanToCompletion)
+            {
+                try
+                {
+                    var cachedLarge = largeTask.Result;
+                    var normalized = NormalizeAndValidateEpisodes(cachedLarge.Eps, cachedLarge.EpsCount);
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.Episodes] SELECTED source=legacy-large subjectId={subjectId} fallback_reason=shared_response_ready integrity=complete count={normalized.Count} elapsed_ms={timer.ElapsedMilliseconds}");
+                    return normalized;
+                }
+                catch (Exception ex)
+                {
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.Episodes] CANDIDATE_FAILED source=legacy-large subjectId={subjectId} integrity=failed type={ex.GetType().Name}");
+                }
+            }
+            var v0Task = GetAllEpisodesV0Async(subjectId, cancellationToken);
+            var cancellationTask = Task.Delay(Timeout.Infinite, cancellationToken);
+            var first = await Task.WhenAny(v0Task, largeTask, cancellationTask);
+            if (first == cancellationTask)
+            {
+                ObserveLateReadTask(v0Task);
+                ObserveLateReadTask(largeTask);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+
+            Exception firstFailure = null;
+            if (first == v0Task)
+            {
+                try
+                {
+                    var episodes = await v0Task;
+                    var normalized = NormalizeAndValidateEpisodes(episodes, null, requireExpectedCount: false);
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.Episodes] SELECTED source=v0 subjectId={subjectId} integrity=complete count={normalized.Count} elapsed_ms={timer.ElapsedMilliseconds}");
+                    ObserveLateReadTask(largeTask);
+                    return normalized;
+                }
+                catch (Exception ex)
+                {
+                    firstFailure = ex;
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.Episodes] CANDIDATE_FAILED source=v0 subjectId={subjectId} elapsed_ms={timer.ElapsedMilliseconds} integrity=failed type={ex.GetType().Name}");
+                }
+
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var large = await largeTask;
+                    var normalized = NormalizeAndValidateEpisodes(large.Eps, large.EpsCount);
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.Episodes] SELECTED source=legacy-large subjectId={subjectId} fallback_reason=v0_failed integrity=complete count={normalized.Count} elapsed_ms={timer.ElapsedMilliseconds}");
+                    return normalized;
+                }
+                catch (Exception ex)
+                {
+                    if (cancellationToken.IsCancellationRequested) throw;
+                    Bangumi.Api.Common.DebugOutput.WriteLine(
+                        $"[Subject.Episodes] CANDIDATE_FAILED source=legacy-large subjectId={subjectId} elapsed_ms={timer.ElapsedMilliseconds} integrity=failed type={ex.GetType().Name}");
+                    throw new AggregateException("v0 与旧版 large 章节请求均未返回完整数据。", firstFailure, ex);
+                }
+            }
+
+            try
+            {
+                var large = await largeTask;
+                var normalized = NormalizeAndValidateEpisodes(large.Eps, large.EpsCount);
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.Episodes] SELECTED source=legacy-large subjectId={subjectId} fallback_reason=first_complete integrity=complete count={normalized.Count} elapsed_ms={timer.ElapsedMilliseconds}");
+                ObserveLateReadTask(v0Task);
+                return normalized;
+            }
+            catch (Exception ex)
+            {
+                firstFailure = ex;
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.Episodes] CANDIDATE_FAILED source=legacy-large subjectId={subjectId} elapsed_ms={timer.ElapsedMilliseconds} integrity=failed type={ex.GetType().Name}");
+            }
+
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var episodes = await v0Task;
+                var normalized = NormalizeAndValidateEpisodes(episodes, null, requireExpectedCount: false);
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.Episodes] SELECTED source=v0 subjectId={subjectId} fallback_reason=legacy_large_incomplete integrity=complete count={normalized.Count} elapsed_ms={timer.ElapsedMilliseconds}");
+                return normalized;
+            }
+            catch (Exception ex)
+            {
+                if (cancellationToken.IsCancellationRequested) throw;
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.Episodes] CANDIDATE_FAILED source=v0 subjectId={subjectId} elapsed_ms={timer.ElapsedMilliseconds} integrity=failed type={ex.GetType().Name}");
+                throw new AggregateException("v0 与旧版 large 章节请求均未返回完整数据。", firstFailure, ex);
+            }
+        }
+
+        private async Task<List<Episode>> GetAllEpisodesV0Async(string subjectId, CancellationToken cancellationToken)
         {
             const int pageSize = 200;
             var episodes = new List<Episode>();
+            var episodeIds = new HashSet<int>();
+            int? expectedTotal = null;
             int offset = 0;
+            var pageNumber = 0;
             while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var url = $"{HOST}/v0/episodes".SetQueryParams(new
                 {
                     subject_id = subjectId,
@@ -1460,18 +2396,53 @@ namespace Bangumi.Api.Services
                     offset
                 }).ToString();
                 var page = await GetReadOnlyJsonAsync<V0Paged<Episode>>(url);
-                var items = page?.Data ?? new List<Episode>();
-                episodes.AddRange(items);
-                if (items.Count < pageSize || offset + items.Count >= (page?.Total ?? 0)) break;
-                offset += items.Count;
-            }
+                if (page?.Data == null || !page.Total.HasValue || !page.Offset.HasValue)
+                    throw new FormatException("章节分页响应缺少 data、total 或 offset。");
+                if (page.Offset.Value != offset || page.Total.Value < 0 || page.Data.Count > pageSize ||
+                    offset + page.Data.Count > page.Total.Value)
+                    throw new FormatException("章节分页响应的 offset、total 或 data 数量不一致。");
+                if (expectedTotal.HasValue && expectedTotal.Value != page.Total.Value)
+                    throw new FormatException("章节分页期间 total 发生变化。");
+                expectedTotal = page.Total.Value;
+                pageNumber++;
+                if (pageNumber > 1000) throw new FormatException("章节分页数量超出安全范围。");
 
+                foreach (var episode in page.Data)
+                {
+                    if (episode == null || episode.Id <= 0 || (int)episode.Type < 0 || (int)episode.Type > 6 ||
+                        !episodeIds.Add(episode.Id))
+                        throw new FormatException("章节分页包含无效或重复章节。");
+                    episodes.Add(episode);
+                }
+
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.Episodes] PAGE source=v0 subjectId={subjectId} offset={offset} count={page.Data.Count} total={page.Total.Value}");
+                offset += page.Data.Count;
+                if (offset == expectedTotal.Value) break;
+                if (page.Data.Count == 0)
+                    throw new FormatException("章节分页在 total 尚未完成时返回空页。");
+            }
+            return episodes;
+        }
+
+        private static List<Episode> NormalizeAndValidateEpisodes(List<Episode> episodes, int? expectedCount, bool requireExpectedCount = true)
+        {
+            if (episodes == null) throw new FormatException("章节响应缺少 eps/data。");
+            if (requireExpectedCount && (!expectedCount.HasValue || expectedCount.Value < 0))
+                throw new FormatException("旧版 large 响应缺少可用于校验完整性的章节总数。");
+            if (expectedCount.HasValue && (expectedCount.Value < 0 || episodes.Count != expectedCount.Value))
+                throw new FormatException(episodes.Count >= 1000
+                    ? "旧版 large 章节结果可能受 1000 条上限截断。"
+                    : "章节响应数量与条目声明的章节总数不一致。");
+
+            var ids = new HashSet<int>();
             foreach (var episode in episodes)
             {
-                episode.Name = System.Net.WebUtility.HtmlDecode(episode.Name);
-                episode.NameCn = System.Net.WebUtility.HtmlDecode(episode.NameCn);
-                // The v0 episode endpoint omits the legacy API's dynamic status.
-                // Reconstruct it from the air date for progress sorting and display.
+                if (episode == null || episode.Id <= 0 || (int)episode.Type < 0 || (int)episode.Type > 6 ||
+                    !ids.Add(episode.Id))
+                    throw new FormatException("章节响应包含无效或重复章节。");
+                episode.Name = WebUtility.HtmlDecode(episode.Name);
+                episode.NameCn = WebUtility.HtmlDecode(episode.NameCn);
                 if (string.IsNullOrWhiteSpace(episode.Status))
                 {
                     if (DateTime.TryParse(episode.AirDate, out var airDate))
@@ -1480,27 +2451,24 @@ namespace Bangumi.Api.Services
                         episode.Status = date > DateTime.Today ? "NA"
                             : date == DateTime.Today ? "Today" : "Air";
                     }
-                    else
-                    {
-                        episode.Status = "NA";
-                    }
+                    else episode.Status = "NA";
                 }
             }
             return episodes.OrderBy(episode => episode.Type).ThenBy(episode => episode.Sort).ToList();
+        }
+
+        private static void ObserveLateReadTask<T>(Task<T> task)
+        {
+            if (task == null) return;
+            _ = task.ContinueWith(t => { var ignored = t.Exception; },
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
         }
 
         public async Task<UserPrivacy> GetPrivacyAsync()
         {
             if (!_bgmOAuth.IsLogin) throw new InvalidOperationException("请先登录 Bangumi 账号。");
             var url = $"{PRIVATE_API_HOST}/p1/privacy";
-            if (UseEchForApi)
-            {
-                var response = await SendEchApiAsync(new Uri(url), "GET");
-                return JsonSerializer.Deserialize<UserPrivacy>(Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>()), ReadOnlyApiJsonOptions);
-            }
-            return await url.WithHeader("User-Agent", "Bangumi UWP")
-                .WithHeader("Authorization", $"Bearer {_bgmOAuth.MyToken.Token}")
-                .GetAsync().ReceiveJson<UserPrivacy>();
+            return await GetReadOnlyJsonAsync<UserPrivacy>(url);
         }
 
         public async Task<UserPrivacy> UpdateShowNsfwSubjectAsync(bool enabled)
@@ -1518,9 +2486,10 @@ namespace Bangumi.Api.Services
                     new Dictionary<string, string> { ["Content-Type"] = "application/json" }, body);
                 return JsonSerializer.Deserialize<UserPrivacy>(Encoding.UTF8.GetString(response.Body ?? Array.Empty<byte>()), ReadOnlyApiJsonOptions);
             }
-            return await url.WithHeader("User-Agent", "Bangumi UWP")
-                .WithHeader("Authorization", $"Bearer {_bgmOAuth.MyToken.Token}")
-                .PatchJsonAsync(request).ReceiveJson<UserPrivacy>();
+            return await TraceFlurlNetworkRequestAsync("Settings.Privacy.Update", "PATCH", new Uri(url), () =>
+                url.WithHeader("User-Agent", "Bangumi UWP")
+                    .WithHeader("Authorization", $"Bearer {_bgmOAuth.MyToken.Token}")
+                    .PatchJsonAsync(request).ReceiveJson<UserPrivacy>());
         }
 
         /// <summary>
@@ -1539,38 +2508,214 @@ namespace Bangumi.Api.Services
         /// </summary>
         /// <param name="subjectId"></param>
         /// <returns></returns>
-        public async Task<CollectionStatusE> Status(string subjectId)
+        public async Task<CollectionStatusE> Status(string subjectId, bool updateCache = true, CancellationToken cancellationToken = default(CancellationToken))
         {
+            if (string.IsNullOrWhiteSpace(subjectId) || !int.TryParse(subjectId, out var parsedSubjectId) || parsedSubjectId <= 0)
+                throw new ArgumentException("条目 ID 无效。", nameof(subjectId));
             if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
-            {
-                return _bgmCache.UpdateStatus(subjectId, (CollectionStatusE)null);
-            }
-            var user = await User();
-            if (string.IsNullOrWhiteSpace(user?.UserName))
-            {
-                throw new InvalidOperationException("Unable to resolve the current Bangumi username for collection lookup.");
-            }
-            var url = $"{HOST}/v0/users/{Uri.EscapeDataString(user.UserName)}/collections/{Uri.EscapeDataString(subjectId)}";
-            var item = await GetReadOnlyJsonAsync<UserSubjectCollection>(url, allowNotFound: true);
-            CollectionStatusE result = item == null ? null : new CollectionStatusE
-            {
-                Status = new CollectionStatus
+                return updateCache ? _bgmCache.UpdateStatus(subjectId, (CollectionStatusE)null) : null;
+
+            var token = _bgmOAuth.MyToken;
+            var userId = token.UserId;
+            var accessToken = token.Token;
+            var readVersion = GetUserCollectionReadVersion();
+            cancellationToken.ThrowIfCancellationRequested();
+            var legacyUri = new Uri($"{HOST}/collection/{parsedSubjectId}");
+            var candidate = await ReadUserDataWithFallbackAsync(
+                "collection",
+                "v0-collection",
+                async () =>
                 {
-                    Id = (CollectionStatusType)item.Type,
-                    Type = ((CollectionStatusType)item.Type).GetValue(),
-                    Name = ((CollectionStatusType)item.Type).GetDesc((SubjectType)item.SubjectType)
+                    var user = await GetCurrentUserProfileCachedAsync(userId, cancellationToken);
+                    if (!IsCurrentUserRead(readVersion, userId, accessToken))
+                        throw new OperationCanceledException("登录账户或收藏数据已改变。", cancellationToken);
+                    if (string.IsNullOrWhiteSpace(user?.UserName))
+                        throw new FormatException("当前用户资料缺少用户名。");
+                    var v0Uri = new Uri($"{HOST}/v0/users/{Uri.EscapeDataString(user.UserName)}/collections/{parsedSubjectId}");
+                    var response = await GetReadOnlyApiJsonResultAsync<JsonElement>(v0Uri, "Subject.Collection.V0");
+                    if (response.NotFound)
+                    {
+                        // A known user and subject with no v0 collection record are not collected.
+                        // Without a known subject, preserve the fallback instead of assuming absence.
+                        if (_bgmCache.Subject(subjectId)?.Id == parsedSubjectId)
+                            return new CollectionStatusReadCandidate { NotCollected = true };
+                        throw new HttpRequestException("HTTP 404 (v0 collection)");
+                    }
+                    return new CollectionStatusReadCandidate
+                    {
+                        Status = ParseV0CollectionStatus(response.Value, parsedSubjectId)
+                    };
                 },
-                Rating = item.Rating,
-                Comment = item.Comment,
-                Tags = item.Tags ?? new List<string>(),
-                EpStatus = item.EpStatus,
-                VolStatus = item.VolStatus,
-                LastTouch = DateTimeOffset.TryParse(item.UpdatedAt, out var updatedAt)
-                    ? updatedAt.ToUnixTimeMilliseconds()
-                    : 0,
-                Private = item.Private ? 1 : 0
+                "legacy-collection",
+                async () =>
+                {
+                    var response = await GetAuthenticatedApiJsonResultAsync<JsonElement>(legacyUri, "Subject.Collection.Legacy", accessToken);
+                    if (response.NotFound) return new CollectionStatusReadCandidate { NotCollected = true };
+                    return new CollectionStatusReadCandidate
+                    {
+                        Status = ParseLegacyCollectionStatus(response.Value, subjectId)
+                    };
+                },
+                result => ValidateCollectionCandidate(result),
+                result => result.NotCollected ? "collected=false" : "collected=true",
+                readVersion,
+                userId,
+                accessToken,
+                cancellationToken);
+
+            if (!IsCurrentUserRead(readVersion, userId, accessToken))
+                throw new OperationCanceledException("登录账户或收藏数据已改变。", cancellationToken);
+            var status = candidate.NotCollected ? null : candidate.Status;
+            Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.Collection.Apply] RESULT has_status={(status != null)} has_status_id={(status?.Status != null)} update_cache={updateCache}");
+            if (!updateCache) return status;
+            lock (_userCollectionReadSync)
+            {
+                if (!IsCurrentUserRead(readVersion, userId, accessToken))
+                    throw new OperationCanceledException("登录账户或收藏数据已改变。", cancellationToken);
+                var cached = _bgmCache.UpdateStatus(subjectId, status);
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.Collection.Apply] CACHE_WRITTEN has_status={(cached != null)} has_status_id={(cached?.Status != null)}");
+                return cached;
+            }
+        }
+
+        private static CollectionStatusE ParseV0CollectionStatus(JsonElement root, int expectedSubjectId)
+        {
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new FormatException("v0 收藏响应不是对象。");
+            var subjectId = ReadRequiredInt(root, "subject_id");
+            var type = ReadRequiredInt(root, "type");
+            var subjectTypeValue = ReadRequiredInt(root, "subject_type");
+            var rating = ReadRequiredInt(root, "rate");
+            var epStatus = ReadRequiredInt(root, "ep_status");
+            var volStatus = ReadRequiredInt(root, "vol_status");
+            if (subjectId != expectedSubjectId || type < 1 || type > 5 ||
+                !Enum.IsDefined(typeof(SubjectType), subjectTypeValue) || rating < 0 || rating > 10 ||
+                epStatus < 0 || volStatus < 0)
+                throw new FormatException("v0 收藏响应包含越界或不匹配字段。");
+
+            if (!root.TryGetProperty("updated_at", out var updatedAtElement) || updatedAtElement.ValueKind != JsonValueKind.String)
+                throw new FormatException("v0 收藏响应缺少有效更新时间。");
+            if (!DateTimeOffset.TryParse(updatedAtElement.GetString(),
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                out var updatedAt))
+                throw new FormatException("v0 收藏响应缺少有效更新时间。");
+            if (!root.TryGetProperty("comment", out var commentElement) ||
+                (commentElement.ValueKind != JsonValueKind.String && commentElement.ValueKind != JsonValueKind.Null))
+                throw new FormatException("v0 收藏响应缺少有效评论字段。");
+            if (!root.TryGetProperty("tags", out var tagsElement) || tagsElement.ValueKind != JsonValueKind.Array)
+                throw new FormatException("v0 收藏响应缺少标签数组。");
+            var tags = new List<string>();
+            foreach (var tag in tagsElement.EnumerateArray())
+            {
+                if (tag.ValueKind != JsonValueKind.String) throw new FormatException("v0 收藏响应含有无效标签。");
+                tags.Add(tag.GetString());
+            }
+            if (!root.TryGetProperty("private", out var privateElement) ||
+                (privateElement.ValueKind != JsonValueKind.True && privateElement.ValueKind != JsonValueKind.False))
+                throw new FormatException("v0 收藏响应缺少有效隐私状态。");
+
+            var collectionType = (CollectionStatusType)type;
+            var subjectType = (SubjectType)subjectTypeValue;
+            return new CollectionStatusE
+            {
+                Status = CreateCollectionStatus(collectionType, subjectType),
+                Rating = rating,
+                Comment = commentElement.ValueKind == JsonValueKind.Null ? string.Empty : commentElement.GetString(),
+                Tags = tags,
+                EpStatus = epStatus,
+                VolStatus = volStatus,
+                LastTouch = updatedAt.ToUnixTimeMilliseconds(),
+                Private = privateElement.GetBoolean() ? 1 : 0
             };
-            return _bgmCache.UpdateStatus(subjectId, result);
+        }
+
+        private CollectionStatusE ParseLegacyCollectionStatus(JsonElement root, string subjectId)
+        {
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new FormatException("旧版收藏响应不是对象。");
+            if (!root.TryGetProperty("status", out var statusElement) || statusElement.ValueKind != JsonValueKind.Object)
+                throw new FormatException("旧版收藏响应缺少状态对象。");
+            var statusId = ReadRequiredInt(statusElement, "id");
+            var rating = ReadRequiredInt(root, "rating");
+            var epStatus = ReadRequiredInt(root, "ep_status");
+            var volStatus = ReadRequiredInt(root, "vol_status");
+            if (statusId < 1 || statusId > 5 || rating < 0 || rating > 10 || epStatus < 0 || volStatus < 0 ||
+                !root.TryGetProperty("lasttouch", out var lastTouchElement) || lastTouchElement.ValueKind != JsonValueKind.Number)
+                throw new FormatException("旧版收藏响应字段越界或不完整。");
+            if (!lastTouchElement.TryGetInt64(out var lastTouch))
+                throw new FormatException("旧版收藏响应字段越界或不完整。");
+            if (!root.TryGetProperty("comment", out var commentElement) ||
+                (commentElement.ValueKind != JsonValueKind.String && commentElement.ValueKind != JsonValueKind.Null))
+                throw new FormatException("旧版收藏响应缺少有效评论字段。");
+            if (!root.TryGetProperty("private", out var privateElement))
+                throw new FormatException("旧版收藏响应缺少隐私字段。");
+            int isPrivate;
+            if (privateElement.ValueKind == JsonValueKind.True || privateElement.ValueKind == JsonValueKind.False)
+                isPrivate = privateElement.GetBoolean() ? 1 : 0;
+            else if (privateElement.ValueKind == JsonValueKind.Number && privateElement.TryGetInt32(out var privateValue) &&
+                (privateValue == 0 || privateValue == 1))
+                isPrivate = privateValue;
+            else throw new FormatException("旧版收藏响应的隐私字段无效。");
+            if (!root.TryGetProperty("tag", out var tagsElement) && !root.TryGetProperty("tags", out tagsElement))
+                throw new FormatException("旧版收藏响应缺少标签字段。");
+            if (tagsElement.ValueKind != JsonValueKind.Array)
+                throw new FormatException("旧版收藏响应的标签字段无效。");
+            var tags = new List<string>();
+            foreach (var tag in tagsElement.EnumerateArray())
+            {
+                if (tag.ValueKind != JsonValueKind.String) throw new FormatException("旧版收藏响应含有无效标签。");
+                tags.Add(tag.GetString());
+            }
+
+            var subjectType = _bgmCache.Subject(subjectId)?.Type ?? SubjectType.Anime;
+            var existingStatus = new CollectionStatus
+            {
+                Id = (CollectionStatusType)statusId,
+                Type = statusElement.TryGetProperty("type", out var typeElement) && typeElement.ValueKind == JsonValueKind.String
+                    ? typeElement.GetString() : null,
+                Name = statusElement.TryGetProperty("name", out var nameElement) && nameElement.ValueKind == JsonValueKind.String
+                    ? nameElement.GetString() : null
+            };
+            User user = null;
+            if (root.TryGetProperty("user", out var userElement) && userElement.ValueKind == JsonValueKind.Object)
+                user = JsonSerializer.Deserialize<User>(userElement.GetRawText(), ReadOnlyApiJsonOptions);
+            return new CollectionStatusE
+            {
+                Status = CreateCollectionStatus((CollectionStatusType)statusId, subjectType, existingStatus),
+                Rating = rating,
+                Comment = commentElement.ValueKind == JsonValueKind.Null ? string.Empty : commentElement.GetString(),
+                Tags = tags,
+                EpStatus = epStatus,
+                VolStatus = volStatus,
+                LastTouch = lastTouch,
+                Private = isPrivate,
+                User = user
+            };
+        }
+
+        private static void ValidateCollectionCandidate(CollectionStatusReadCandidate candidate)
+        {
+            if (candidate == null || (candidate.NotCollected && candidate.Status != null) ||
+                (!candidate.NotCollected && candidate.Status?.Status == null))
+                throw new FormatException("收藏结果不完整。");
+        }
+
+        private static int ReadRequiredInt(JsonElement root, string name)
+        {
+            if (!root.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var result))
+                throw new FormatException("收藏响应缺少有效字段：" + name);
+            return result;
+        }
+
+        private static CollectionStatus CreateCollectionStatus(CollectionStatusType type, SubjectType subjectType, CollectionStatus existing = null)
+        {
+            return new CollectionStatus
+            {
+                Id = type,
+                Type = string.IsNullOrWhiteSpace(existing?.Type) ? type.GetValue() : existing.Type,
+                Name = string.IsNullOrWhiteSpace(existing?.Name) ? type.GetDesc(subjectType) : existing.Name
+            };
         }
 
         /// <summary>
@@ -1688,24 +2833,32 @@ namespace Bangumi.Api.Services
 
         private async Task<Dictionary<string, CollectionStatus>> StatusInternal(IEnumerable<string> subjectIds)
         {
-            Dictionary<string, CollectionStatus> status = new Dictionary<string, CollectionStatus>();
-            for (int i = 0; i < subjectIds.Count(); i += 20)
+            var requestedIds = subjectIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().ToList();
+            var status = new Dictionary<string, CollectionStatus>();
+            var token = _bgmOAuth.MyToken;
+            var userId = token?.UserId ?? 0;
+            var accessToken = token?.Token;
+            var readVersion = GetUserCollectionReadVersion();
+            for (int i = 0; i < requestedIds.Count; i += 20)
             {
+                if (!IsCurrentUserRead(readVersion, userId, accessToken))
+                    throw new OperationCanceledException("登录账户或收藏数据已改变。");
                 var url = $"{HOST}/user/{_bgmOAuth.MyToken.UserId}/collection"
                     .SetQueryParams(new
                     {
-                        ids = string.Join(",", subjectIds.Skip(i).Take(20))
+                        ids = string.Join(",", requestedIds.Skip(i).Take(20))
                     }).ToString();
                 var result = await GetReadOnlyJsonAsync<Dictionary<string, CollectionStatus>>(url);
                 if (result == null)
-                {
-                    break;
-                }
+                    throw new FormatException("批量收藏响应为空。");
                 foreach (var item in result)
-                {
-                    status.Add(item.Key, item.Value);
-                    _bgmCache.UpdateStatus(item.Key, item.Value);
-                }
+                    if (!string.IsNullOrWhiteSpace(item.Key) && item.Value != null) status[item.Key] = item.Value;
+            }
+            lock (_userCollectionReadSync)
+            {
+                if (!IsCurrentUserRead(readVersion, userId, accessToken))
+                    throw new OperationCanceledException("登录账户或收藏数据已改变。");
+                foreach (var item in status) _bgmCache.UpdateStatus(item.Key, item.Value);
             }
             return status;
         }
@@ -1715,60 +2868,190 @@ namespace Bangumi.Api.Services
         /// </summary>
         /// <param name="subject_id"></param>
         /// <returns></returns>
-        public async Task<Progress> Progress(string subject_id)
+        public async Task<Progress> Progress(string subject_id, bool updateCache = true, CancellationToken cancellationToken = default(CancellationToken))
         {
             if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
             {
-                return _bgmCache.UpdateProgress(subject_id, new Progress
+                var anonymous = new Progress
                 {
                     SubjectId = int.TryParse(subject_id, out var anonymousSubjectId) ? anonymousSubjectId : 0,
                     Eps = new List<EpStatusE>()
-                });
+                };
+                return updateCache ? _bgmCache.UpdateProgress(subject_id, anonymous) : anonymous;
             }
-            var subjectId = Uri.EscapeDataString(subject_id);
+            if (!int.TryParse(subject_id, out var parsedSubjectId) || parsedSubjectId <= 0)
+                throw new ArgumentException("条目 ID 无效。", nameof(subject_id));
+            var subjectId = Uri.EscapeDataString(parsedSubjectId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            var token = _bgmOAuth.MyToken;
+            var userId = token.UserId;
+            var accessToken = token.Token;
+            var readVersion = GetUserCollectionReadVersion();
             const int limit = 100;
-            var offset = 0;
-            var result = new Progress
+            var v0Uri = new Uri($"{HOST}/v0/users/-/collections/{subjectId}/episodes");
+            var legacyUri = new Uri($"{HOST}/user/{userId}/progress?subject_id={subjectId}");
+            var result = await ReadUserDataWithFallbackAsync(
+                "progress",
+                "v0-progress",
+                () => GetAllV0ProgressAsync(v0Uri, parsedSubjectId, limit, cancellationToken),
+                "legacy-progress",
+                async () =>
+                {
+                    var response = await GetAuthenticatedApiJsonResultAsync<JsonElement>(legacyUri, "Subject.Progress.Legacy", accessToken);
+                    if (response.NotFound) throw new HttpRequestException("HTTP 404 (legacy progress)");
+                    return ParseLegacyProgress(response.Value, parsedSubjectId);
+                },
+                progress => ValidateProgress(progress, parsedSubjectId),
+                progress => "count=" + progress.Eps.Count,
+                readVersion,
+                userId,
+                accessToken,
+                cancellationToken);
+            if (!updateCache) return result;
+            lock (_userCollectionReadSync)
             {
-                SubjectId = int.TryParse(subject_id, out var parsedSubjectId) ? parsedSubjectId : 0,
-                Eps = new List<EpStatusE>()
-            };
+                if (!IsCurrentUserRead(readVersion, userId, accessToken))
+                    throw new OperationCanceledException("登录账户或章节进度已改变。", cancellationToken);
+                return _bgmCache.UpdateProgress(subject_id, result);
+            }
+        }
 
+        private async Task<Progress> GetAllV0ProgressAsync(Uri endpoint, int subjectId, int limit, CancellationToken cancellationToken)
+        {
+            var result = new Progress { SubjectId = subjectId, Eps = new List<EpStatusE>() };
+            var episodeIds = new HashSet<int>();
+            int? expectedTotal = null;
+            var offset = 0;
             while (true)
             {
-                var url = $"{HOST}/v0/users/-/collections/{subjectId}/episodes"
-                    .SetQueryParams(new { limit, offset }).ToString();
-                var page = await GetReadOnlyJsonAsync<PagedUserEpisodeCollection>(url, allowNotFound: true);
-                var records = page?.Data ?? new List<UserEpisodeCollection>();
-                foreach (var record in records)
+                cancellationToken.ThrowIfCancellationRequested();
+                var uri = new Uri(endpoint.AbsoluteUri.SetQueryParams(new { limit, offset }).ToString());
+                PagedUserEpisodeCollection page;
+                try { page = await GetReadOnlyJsonAsync<PagedUserEpisodeCollection>(uri.AbsoluteUri); }
+                catch (JsonException)
                 {
-                    if (record?.Episode == null || record.Episode.Id <= 0 ||
-                        (record.Type != (int)EpStatusType.watched &&
-                         record.Type != (int)EpStatusType.queue &&
-                         record.Type != (int)EpStatusType.drop))
-                    {
-                        continue;
-                    }
-
-                    var status = (EpStatusType)record.Type;
-                    result.Eps.Add(new EpStatusE
-                    {
-                        Id = record.Episode.Id,
-                        Status = new EpStatus
-                        {
-                            Id = status,
-                            CnName = status.GetCnName(),
-                            CssName = status.GetCssName(),
-                            UrlName = status.GetUrlName()
-                        }
-                    });
+                    Bangumi.Api.Common.DebugOutput.WriteLine("[Subject.Progress.Validation] FAILED reason=json_deserialization");
+                    throw;
                 }
-
-                if (records.Count == 0 || offset + records.Count >= (page?.Total ?? records.Count)) break;
-                offset += records.Count;
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.Progress.Validation] PAGE_HEADER data_present={(page?.Data != null)} total_present={(page?.Total.HasValue == true)} offset_present={(page?.Offset.HasValue == true)} limit_present={(page?.Limit.HasValue == true)} requested_offset={offset} requested_limit={limit} response_offset={page?.Offset?.ToString() ?? "missing"} response_limit={page?.Limit?.ToString() ?? "missing"} response_total={page?.Total?.ToString() ?? "missing"} data_count={page?.Data?.Count.ToString() ?? "missing"}");
+                if (page?.Data == null || !page.Total.HasValue || !page.Offset.HasValue || !page.Limit.HasValue)
+                {
+                    Bangumi.Api.Common.DebugOutput.WriteLine("[Subject.Progress.Validation] FAILED reason=missing_page_field");
+                    throw new FormatException("v0 章节进度分页缺少 data、total、limit 或 offset。");
+                }
+                if (page.Offset.Value != offset || page.Limit.Value != limit || page.Total.Value < 0 || page.Data.Count > limit ||
+                    offset + page.Data.Count > page.Total.Value)
+                {
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.Progress.Validation] FAILED reason=page_field_mismatch offset_matches={(page.Offset.Value == offset)} limit_matches={(page.Limit.Value == limit)} total_nonnegative={(page.Total.Value >= 0)} count_within_limit={(page.Data.Count <= limit)} count_within_total={(offset + page.Data.Count <= page.Total.Value)}");
+                    throw new FormatException("v0 章节进度分页字段不一致。");
+                }
+                if (expectedTotal.HasValue && expectedTotal.Value != page.Total.Value)
+                {
+                    Bangumi.Api.Common.DebugOutput.WriteLine("[Subject.Progress.Validation] FAILED reason=total_changed");
+                    throw new FormatException("v0 章节进度分页期间 total 发生变化。");
+                }
+                expectedTotal = page.Total.Value;
+                var recordIndex = 0;
+                foreach (var record in page.Data)
+                {
+                    AddV0ProgressRecord(result, record, episodeIds, recordIndex);
+                    recordIndex++;
+                }
+                Bangumi.Api.Common.DebugOutput.WriteLine(
+                    $"[Subject.Progress] PAGE source=v0 subjectId={subjectId} offset={offset} count={page.Data.Count} total={page.Total.Value}");
+                offset += page.Data.Count;
+                if (offset == expectedTotal.Value) break;
+                if (page.Data.Count == 0)
+                {
+                    Bangumi.Api.Common.DebugOutput.WriteLine("[Subject.Progress.Validation] FAILED reason=empty_before_total");
+                    throw new FormatException("v0 章节进度在 total 尚未完成时返回空页。");
+                }
             }
-            return _bgmCache.UpdateProgress(subject_id, result);
+            return result;
         }
+
+        private static void AddV0ProgressRecord(Progress result, UserEpisodeCollection record, HashSet<int> episodeIds, int recordIndex)
+        {
+            var episodePresent = record?.Episode != null;
+            var idValid = episodePresent && record.Episode.Id > 0;
+            var statusPresent = record?.Type.HasValue == true;
+            var statusValid = statusPresent && (record.Type.Value == 0 || IsPersistedEpisodeStatus(record.Type.Value));
+            var unique = idValid && episodeIds.Add(record.Episode.Id);
+            if (!episodePresent || !idValid || !statusValid || !unique)
+            {
+                Bangumi.Api.Common.DebugOutput.WriteLine($"[Subject.Progress.Validation] FAILED reason=invalid_record record_index={recordIndex} record_present={(record != null)} episode_present={episodePresent} id_valid={idValid} status_present={statusPresent} status_valid={statusValid} id_unique={unique}");
+                throw new FormatException("v0 章节进度包含无效或重复记录。");
+            }
+            if (record.Type.Value != 0)
+                result.Eps.Add(CreateEpisodeStatus(record.Episode.Id, (EpStatusType)record.Type.Value));
+        }
+
+        private static Progress ParseLegacyProgress(JsonElement root, int subjectId)
+        {
+            // The legacy API returns JSON null for a successful request with no progress.
+            if (root.ValueKind == JsonValueKind.Null)
+                return new Progress { SubjectId = subjectId, Eps = new List<EpStatusE>() };
+            if (root.ValueKind == JsonValueKind.Array)
+            {
+                var matches = root.EnumerateArray()
+                    .Where(item => item.ValueKind == JsonValueKind.Object &&
+                        item.TryGetProperty("subject_id", out var id) && id.ValueKind == JsonValueKind.Number &&
+                        id.TryGetInt32(out var value) && value == subjectId)
+                    .ToList();
+                if (root.GetArrayLength() == 0)
+                    return new Progress { SubjectId = subjectId, Eps = new List<EpStatusE>() };
+                if (matches.Count != 1)
+                    throw new FormatException("旧版进度数组没有且仅有一条匹配当前条目的记录。");
+                root = matches[0];
+            }
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("subject_id", out var subjectElement) ||
+                subjectElement.ValueKind != JsonValueKind.Number || !subjectElement.TryGetInt32(out var responseSubjectId) ||
+                responseSubjectId != subjectId || !root.TryGetProperty("eps", out var episodesElement) ||
+                episodesElement.ValueKind != JsonValueKind.Array)
+                throw new FormatException("旧版进度响应缺少匹配的 subject_id 或 eps 数组。");
+
+            var result = new Progress { SubjectId = subjectId, Eps = new List<EpStatusE>() };
+            var ids = new HashSet<int>();
+            foreach (var episode in episodesElement.EnumerateArray())
+            {
+                if (episode.ValueKind != JsonValueKind.Object || !episode.TryGetProperty("id", out var idElement) ||
+                    idElement.ValueKind != JsonValueKind.Number || !idElement.TryGetInt32(out var episodeId) || episodeId <= 0 ||
+                    !episode.TryGetProperty("status", out var statusElement) || statusElement.ValueKind != JsonValueKind.Object ||
+                    !statusElement.TryGetProperty("id", out var statusIdElement) || statusIdElement.ValueKind != JsonValueKind.Number ||
+                    !statusIdElement.TryGetInt32(out var statusId) || !IsPersistedEpisodeStatus(statusId) || !ids.Add(episodeId))
+                    throw new FormatException("旧版进度响应含有无效、未知或重复的章节状态。");
+                result.Eps.Add(CreateEpisodeStatus(episodeId, (EpStatusType)statusId));
+            }
+            return result;
+        }
+
+        private static void ValidateProgress(Progress progress, int subjectId)
+        {
+            if (progress == null || progress.SubjectId != subjectId || progress.Eps == null)
+                throw new FormatException("章节进度结果不完整或条目不匹配。");
+            var ids = new HashSet<int>();
+            foreach (var episode in progress.Eps)
+            {
+                if (episode == null || episode.Id <= 0 || episode.Status == null || !IsPersistedEpisodeStatus((int)episode.Status.Id) ||
+                    !ids.Add(episode.Id))
+                    throw new FormatException("章节进度结果含有无效或重复记录。");
+            }
+        }
+
+        private static bool IsPersistedEpisodeStatus(int status) =>
+            status == (int)EpStatusType.queue || status == (int)EpStatusType.watched || status == (int)EpStatusType.drop;
+
+        private static EpStatusE CreateEpisodeStatus(int episodeId, EpStatusType status) => new EpStatusE
+        {
+            Id = episodeId,
+            Status = new EpStatus
+            {
+                Id = status,
+                CnName = status.GetCnName(),
+                CssName = status.GetCssName(),
+                UrlName = status.GetUrlName()
+            }
+        };
 
         /// <summary>
         /// 更新指定条目收藏状态。
@@ -1786,8 +3069,11 @@ namespace Bangumi.Api.Services
             if (string.IsNullOrWhiteSpace(subjectId)) throw new ArgumentException("条目 ID 不能为空。", nameof(subjectId));
             if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
                 throw new InvalidOperationException("请先登录并授权后再修改收藏。需要 OAuth write:collection 权限。");
+            var updateUserId = _bgmOAuth.MyToken.UserId;
+            var updateAccessToken = _bgmOAuth.MyToken.Token;
 
             // Read the existing values before a partial update so that quick actions do not erase them.
+            MarkUserCollectionChanged();
             var previous = await Status(subjectId);
             var normalizedTags = tags == null ? null : tags.Split(new[] { ' ', '\t', '\r', '\n', ',', '，' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(tag => tag.Trim()).Where(tag => tag.Length > 0)
@@ -1856,6 +3142,7 @@ namespace Bangumi.Api.Services
                 throw;
             }
 
+            var verificationVersion = MarkUserCollectionChanged();
             if (tags != null)
             {
                 Interlocked.Increment(ref _userTagsCacheVersion);
@@ -1877,13 +3164,19 @@ namespace Bangumi.Api.Services
 
             // Do not invent an updated timestamp when the read endpoint is delayed or unavailable.
             var subjectType = _bgmCache.Subject(subjectId)?.Type ?? SubjectType.Anime;
-            return _bgmCache.UpdateStatus(subjectId, new CollectionStatusE
+            var fallbackStatus = new CollectionStatusE
             {
                 Status = new CollectionStatus { Id = collectionStatusEnum, Type = collectionStatusEnum.GetValue(), Name = collectionStatusEnum.GetDesc(subjectType) },
                 Rating = rate, Comment = effectiveComment, Tags = effectiveTags,
                 EpStatus = previous?.EpStatus ?? 0, VolStatus = previous?.VolStatus ?? 0,
                 LastTouch = previous?.LastTouch ?? 0, Private = effectivePrivacy == "1" ? 1 : 0, User = previous?.User
-            });
+            };
+            lock (_userCollectionReadSync)
+            {
+                if (IsCurrentUserRead(verificationVersion, updateUserId, updateAccessToken))
+                    return _bgmCache.UpdateStatus(subjectId, fallbackStatus);
+            }
+            return fallbackStatus;
         }
 
         private async Task UpdateStatusOnWebsiteAsync(string subjectId, CollectionStatusType collectionStatus, int rate,
@@ -1941,6 +3234,7 @@ namespace Bangumi.Api.Services
             if (!_bgmOAuth.IsLogin || _bgmOAuth.MyToken == null)
                 throw new InvalidOperationException("请先登录并授权后再删除收藏。需要 OAuth write:collection 权限。");
 
+            MarkUserCollectionChanged();
             var subjectUri = new Uri($"https://bgm.tv/subject/{Uri.EscapeDataString(subjectId)}");
             Uri removeUri = null;
             try
@@ -1978,6 +3272,7 @@ namespace Bangumi.Api.Services
 
             Interlocked.Increment(ref _userTagsCacheVersion);
             _userTagsCache.Clear();
+            MarkUserCollectionChanged();
             Bangumi.Api.Common.DebugOutput.WriteLine(
                 $"[Collection.Delete] SUCCESS subjectId={subjectId} method=POST host=bgm.tv path={removeUri.AbsolutePath} transport={(UseEchForApi ? "ECH" : "System")}");
             return true;
@@ -2021,6 +3316,7 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<bool> UpdateProgress(string ep, EpStatusType status)
         {
+            MarkUserCollectionChanged();
             var url = $"{HOST}/ep/{ep}/status/{status}";
             string result;
             if (UseEchForApi)
@@ -2030,12 +3326,18 @@ namespace Bangumi.Api.Services
             }
             else
             {
-                result = await url.GetAsync().ReceiveString();
+                result = await TraceFlurlNetworkRequestAsync("Episode.Progress.Update", "GET", new Uri(url), () => url.GetAsync().ReceiveString());
             }
             bool success = result.Contains("\"error\":\"OK\"");
             if (success)
             {
-                _bgmCache.UpdateProgress(int.Parse(ep), status);
+                var episodeId = int.Parse(ep);
+                lock (_userCollectionReadSync)
+                {
+                    MarkUserCollectionChanged();
+                    try { _bgmCache.UpdateProgress(episodeId, status); }
+                    finally { MarkUserCollectionChanged(); }
+                }
             }
             return success;
         }
@@ -2050,6 +3352,7 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<bool> UpdateProgressBatch(int ep, string ep_id)
         {
+            MarkUserCollectionChanged();
             var url = $"{HOST}/ep/{ep}/status/{EpStatusType.watched}";
             string result;
             if (UseEchForApi)
@@ -2061,19 +3364,22 @@ namespace Bangumi.Api.Services
             }
             else
             {
-                result = await url
-                    .PostUrlEncodedAsync(new
-                    {
-                        ep_id
-                    })
-                    .ReceiveString();
+                result = await TraceFlurlNetworkRequestAsync("Episode.Progress.BatchUpdate", "POST", new Uri(url), () =>
+                    url.PostUrlEncodedAsync(new { ep_id }).ReceiveString());
             }
             bool success = result.Contains("\"error\":\"OK\"");
             if (success)
             {
-                foreach (var item in ep_id.Split(','))
+                var episodeIds = ep_id.Split(',').Select(int.Parse).ToList();
+                lock (_userCollectionReadSync)
                 {
-                    _bgmCache.UpdateProgress(int.Parse(item), EpStatusType.watched);
+                    MarkUserCollectionChanged();
+                    try
+                    {
+                        foreach (var item in episodeIds)
+                            _bgmCache.UpdateProgress(item, EpStatusType.watched);
+                    }
+                    finally { MarkUserCollectionChanged(); }
                 }
             }
             return success;
@@ -2089,6 +3395,7 @@ namespace Bangumi.Api.Services
         /// <returns></returns>
         public async Task<bool> UpdateBookProgress(string subjectId, string watched_eps, string watched_vols)
         {
+            MarkUserCollectionChanged();
             var url = $"{HOST}/subject/{subjectId}/update/watched_eps";
             string result;
             if (UseEchForApi)
@@ -2105,19 +3412,18 @@ namespace Bangumi.Api.Services
             }
             else
             {
-                result = await url
-                    .PostUrlEncodedAsync(new
-                    {
-                        subject_id = subjectId,
-                        watched_eps,
-                        watched_vols
-                    })
-                    .ReceiveString();
+                result = await TraceFlurlNetworkRequestAsync("Subject.BookProgress.Update", "POST", new Uri(url), () =>
+                    url.PostUrlEncodedAsync(new { subject_id = subjectId, watched_eps, watched_vols }).ReceiveString());
             }
             bool success = result.Contains("\"error\":\"Accepted\"");
             if (success)
             {
-                _bgmCache.UpdateBookProgress(subjectId, watched_eps, watched_vols);
+                lock (_userCollectionReadSync)
+                {
+                    MarkUserCollectionChanged();
+                    try { _bgmCache.UpdateBookProgress(subjectId, watched_eps, watched_vols); }
+                    finally { MarkUserCollectionChanged(); }
+                }
             }
             return success;
         }

@@ -1,5 +1,6 @@
 using Bangumi.Api.Models;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Bangumi.Api.Services
@@ -16,6 +17,9 @@ namespace Bangumi.Api.Services
         Task<bool> ReplyToBlog(int blogId, string content, string formHash, BlogReplyEntry reply = null);
         Task<bool> LikeBlogReply(int blogId, string mainId, string relatedId, int likeType, string value, string formHash);
         Task<List<Watching>> Watching();
+        Task<RankingPageData> Ranking(SubjectType type, string sort, int page, string category = null, int? year = null, int? month = null);
+        Task<TagIndexPageData> TagIndex(SubjectType type, int page, string filter = null);
+        Task<RankingPageData> TagSubjects(SubjectType type, string tag, string sort, int page);
         Task<CollectionE> Collections(SubjectType subjectType);
         Task<CollectionE> Collections(SubjectType subjectType, bool refresh);
         Task<Collection> Collections(SubjectType subjectType, CollectionStatusType status, int offset, int limit);
@@ -35,12 +39,22 @@ namespace Bangumi.Api.Services
         Task<bool> LikeTimeline(PublicTimelineEntry entry, string value);
         Task<bool> LikeTimeline(PublicTimelineReaction reaction);
         Task<SubjectLarge> Subject(string subjectId);
+        Task<SubjectLarge> SubjectCore(string subjectId);
+        Task<SubjectLarge> SubjectCoreWithFallback(string subjectId);
+        Task<List<Episode>> SubjectEpisodes(string subjectId, CancellationToken cancellationToken = default(CancellationToken));
+        long UserDataReadVersion { get; }
+        void StoreSubject(string subjectId, SubjectLarge subject);
+        void StoreProgress(string subjectId, Progress progress);
+        void StoreStatus(string subjectId, CollectionStatusE status);
         Task<List<SubjectRelation>> SubjectRelations(string subjectId);
         Task<List<Character>> SubjectCharacters(string subjectId);
         Task<List<Person>> SubjectStaff(string subjectId);
         Task<List<Blog>> SubjectReviews(string subjectId, int page = 1);
+        Task<List<Blog>> SubjectBlogPreview(string subjectId);
         Task<MonoDetail> MonoDetail(int id, bool isCharacter);
         Task<List<MonoRelatedSubject>> MonoSubjects(int id, bool isCharacter);
+        Task<MonoSubjectPage> MonoSubjectsWithFallback(int id, bool isCharacter);
+        Task<MonoSubjectPage> MonoWebsiteSubjectsPage(int id, int page);
         Task<List<MonoRelatedPerson>> MonoPeople(int id, bool isCharacter);
         Task<List<MonoComment>> MonoComments(int id, bool isCharacter);
         Task<string> GetMonoCommentEdit(int id, bool isCharacter, MonoComment comment);
@@ -51,11 +65,11 @@ namespace Bangumi.Api.Services
         Task<SubjectLarge> SubjectEp(string subjectId);
         Task<UserPrivacy> GetPrivacyAsync();
         Task<UserPrivacy> UpdateShowNsfwSubjectAsync(bool enabled);
-        Task<CollectionStatusE> Status(string subjectId);
+        Task<CollectionStatusE> Status(string subjectId, bool updateCache = true, CancellationToken cancellationToken = default(CancellationToken));
         Task<List<SubjectTag>> SubjectTags(string subjectId);
         Task<List<SubjectTag>> UserTags(string subjectId, SubjectType subjectType);
         Task<Dictionary<string, CollectionStatus>> Status(IEnumerable<string> subjectIds);
-        Task<Progress> Progress(string subject_id);
+        Task<Progress> Progress(string subject_id, bool updateCache = true, CancellationToken cancellationToken = default(CancellationToken));
         Task<List<Calendar>> Calendar();
         Task<CollectionStatusE> UpdateStatus(string subjectId, 
             CollectionStatusType collectionStatusEnum, string comment = null,

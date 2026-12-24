@@ -1,11 +1,23 @@
 using Bangumi.Api.Models;
 using System.Collections.Generic;
 using System.Linq;
+using Bangumi.Common;
+using System;
 
 namespace Bangumi.ViewModels
 {
-    public class DetailViewModel
+    public class DetailViewModel : ViewModelBase
     {
+        public string CharactersStatus { get; set; } = "正在加载角色资料…";
+        public string StaffStatus { get; set; } = "正在加载演职资料…";
+        public string BlogsStatus { get; set; } = "正在加载评论…";
+        public bool CharactersFailed => CharactersStatus.StartsWith("角色资料加载失败", StringComparison.Ordinal);
+        public bool StaffFailed => StaffStatus.StartsWith("演职资料加载失败", StringComparison.Ordinal);
+        public bool BlogsFailed => BlogsStatus.StartsWith("评论加载失败", StringComparison.Ordinal);
+        public Action<string> RetrySection { get; set; }
+        public Action CancelPendingLoads { get; set; }
+        public Action ResumeLoads { get; set; }
+        public void NotifyChanged() => OnPropertyChanged(string.Empty);
         public string SubjectId { get; set; }
         public List<Character> CharacterPreview => Characters?.Take(5).ToList();
         public List<Person> StaffPreview => Staffs?.Take(5).ToList();

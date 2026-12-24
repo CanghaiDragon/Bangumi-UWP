@@ -26,7 +26,7 @@ namespace Bangumi.Views
 
         public async Task Refresh()
         {
-            await ViewModel.PopulateSubjectCollectionAsync();
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(CollectionPage), ViewModel.PopulateSubjectCollectionAsync);
         }
 
         public CollectionPage()
@@ -45,12 +45,15 @@ namespace Bangumi.Views
                 await MainPage.RootPage.ShowLoginDialogAsync();
                 return;
             }
-            if (ViewModel.SubjectCollection.Count == 0 && !ViewModel.IsLoading)
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(CollectionPage), async () =>
             {
-                ViewModel.PopulateSubjectCollectionFromCache();
-                await ViewModel.PopulateSubjectCollectionAsync();
-            }
-            UpdateZoomedOutItems();
+                if (ViewModel.SubjectCollection.Count == 0 && !ViewModel.IsLoading)
+                {
+                    ViewModel.PopulateSubjectCollectionFromCache();
+                    await ViewModel.PopulateSubjectCollectionAsync();
+                }
+                UpdateZoomedOutItems();
+            });
         }
 
         private void UpdateZoomedOutItems()

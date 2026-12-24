@@ -39,6 +39,11 @@ namespace Bangumi.Views
 
         public async Task Refresh()
         {
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(ProgressPage), RefreshCoreAsync);
+        }
+
+        private async Task RefreshCoreAsync()
+        {
             if (BangumiApi.BgmOAuth.IsLogin)
                 await ViewModel.PopulateWatchingListAsync();
             await LoadTimelineAsync(true);
@@ -54,6 +59,11 @@ namespace Bangumi.Views
         }
 
         private async void Page_Loaded(object sender, RoutedEventArgs e)
+        {
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(ProgressPage), PageLoadedCoreAsync);
+        }
+
+        private async Task PageLoadedCoreAsync()
         {
             if (!BangumiApi.BgmOAuth.IsLogin && _timelineScope != PublicTimelineScope.All)
             {
@@ -182,6 +192,11 @@ namespace Bangumi.Views
         }
 
         private async Task LoadTimelineAsync(bool refresh)
+        {
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(ProgressPage), () => LoadTimelineCoreAsync(refresh));
+        }
+
+        private async Task LoadTimelineCoreAsync(bool refresh)
         {
             if (IsLoadingTimeline || (_timelineHasLoaded && !refresh && !_timelineHasMore)) return;
             IsLoadingTimeline = true;
@@ -675,10 +690,19 @@ namespace Bangumi.Views
 
     public sealed class ProgressDataTemplateSelector : DataTemplateSelector
     {
+        protected override DataTemplate SelectTemplateCore(object item)
+        {
+            return SelectProgressTemplate(item);
+        }
+
         protected override DataTemplate SelectTemplateCore(object item, DependencyObject container)
         {
-            var element = container as FrameworkElement;
-            if (element != null && item is WatchProgress progress)
+            return SelectProgressTemplate(item);
+        }
+
+        private DataTemplate SelectProgressTemplate(object item)
+        {
+            if (item is WatchProgress progress)
             {
                 if (progress.Type == Api.Models.SubjectType.Anime
                     || progress.Type == Api.Models.SubjectType.Real)

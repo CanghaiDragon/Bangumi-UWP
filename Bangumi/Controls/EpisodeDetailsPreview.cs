@@ -10,7 +10,6 @@ using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Windows.UI.Xaml;
-using Windows.System;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
 
@@ -69,7 +68,9 @@ namespace Bangumi.Controls
         private void SettingsChanged(object sender, EventArgs e) => UpdatePreview();
         private void ViewModel_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(EpisodeViewModel.Detail) || e.PropertyName == nameof(EpisodeViewModel.SubjectId))
+            if (e.PropertyName == nameof(EpisodeViewModel.Detail) || e.PropertyName == nameof(EpisodeViewModel.SubjectId) ||
+                e.PropertyName == nameof(EpisodeViewModel.EpisodesStatus) || e.PropertyName == nameof(EpisodeViewModel.ProgressStatus) ||
+                e.PropertyName == nameof(EpisodeViewModel.CollectionLoadStatus))
                 UpdatePreview();
         }
 
@@ -89,10 +90,34 @@ namespace Bangumi.Controls
             var tags = detail?.Tags?.Where(tag => tag != null && !string.IsNullOrWhiteSpace(tag.Name)).ToList() ?? new List<SubjectTag>();
             var enabled = SettingHelper.EpisodeShowInfo || SettingHelper.EpisodeShowSummary ||
                           SettingHelper.EpisodeShowCharacters || SettingHelper.EpisodeShowRelations;
+            var showEpisodeStates = _viewModel?.SubjectType == SubjectType.Anime || _viewModel?.SubjectType == SubjectType.Real;
             _panel.Children.Clear();
-            Visibility = (enabled || tags.Count > 0) && detail != null && detail.SubjectId == subjectId ? Visibility.Visible : Visibility.Collapsed;
+            Visibility = (enabled || tags.Count > 0 || (showEpisodeStates &&
+                (!string.IsNullOrWhiteSpace(_viewModel?.EpisodesStatus) || !string.IsNullOrWhiteSpace(_viewModel?.ProgressStatus) ||
+                 !string.IsNullOrWhiteSpace(_viewModel?.CollectionLoadStatus)))) && detail != null && detail.SubjectId == subjectId ? Visibility.Visible : Visibility.Collapsed;
             if (!_active || Visibility != Visibility.Visible) return;
 
+            if (showEpisodeStates && !string.IsNullOrWhiteSpace(_viewModel.EpisodesStatus))
+            {
+                AddText(_viewModel.EpisodesStatus);
+                if (_viewModel.EpisodesFailed)
+                {
+                    var retry = new Button { Content = "重试章节", HorizontalAlignment = HorizontalAlignment.Left };
+                    retry.Click += async (_, __) => await _viewModel.RetryEpisodesAsync();
+                    _panel.Children.Add(retry);
+                }
+            }
+            if (showEpisodeStates && !string.IsNullOrWhiteSpace(_viewModel.ProgressStatus))
+            {
+                AddText(_viewModel.ProgressStatus);
+                if (_viewModel.ProgressFailed)
+                {
+                    var retry = new Button { Content = "重试章节进度", HorizontalAlignment = HorizontalAlignment.Left };
+                    retry.Click += async (_, __) => await _viewModel.RetryProgressAsync();
+                    _panel.Children.Add(retry);
+                }
+            }
+            if (showEpisodeStates && !string.IsNullOrWhiteSpace(_viewModel.CollectionLoadStatus)) AddText(_viewModel.CollectionLoadStatus);
             if (tags.Count > 0) AddTags(tags);
             if (SettingHelper.EpisodeShowInfo)
             {
@@ -117,7 +142,7 @@ namespace Bangumi.Controls
                         () => NavigateToMono(localCharacter.Id), true);
                 }
                 if (characters.Count > 0) _panel.Children.Add(characterGrid);
-                if (characters.Count == 0) AddText("暂无角色资料");
+                if (!string.IsNullOrWhiteSpace(detail.CharactersStatus)) AddText(detail.CharactersStatus);
                 AddAllButton("查看全部角色", "characters", subjectId);
             }
             if (SettingHelper.EpisodeShowRelations)
@@ -179,15 +204,15 @@ namespace Bangumi.Controls
                 if (string.IsNullOrWhiteSpace(name)) continue;
                 var label = tag.Count > 0 ? name + "  " + tag.Count : name;
                 var button = new Button { Content = label, Padding = new Thickness(8, 3, 8, 3) };
-                ToolTipService.SetToolTip(button, "在网页中查看标签：" + name);
-                button.Click += async (sender, args) =>
+                ToolTipService.SetToolTip(button, "查看标签：" + name);
+                button.Click += (sender, args) =>
                 {
                     var type = _viewModel?.SubjectType;
-                    var category = type == SubjectType.Anime ? "anime" : type == SubjectType.Book ? "book" :
-                                   type == SubjectType.Music ? "music" : type == SubjectType.Game ? "game" :
-                                   type == SubjectType.Real ? "real" : null;
-                    if (category != null)
-                        await Launcher.LaunchUriAsync(new Uri("https://bgm.tv/" + category + "/tag/" + Uri.EscapeDataString(name)));
+                    var root = MainPage.RootPage;
+                    if (root == null || !type.HasValue || !Enum.IsDefined(typeof(SubjectType), type.Value)) return;
+                    root.NavigateToSidePage(typeof(TagSubjectsPage),
+                        new TagSubjectsPageArgs { Type = type.Value, Tag = name },
+                        root.IsRightContentFrame(FindFrame()));
                 };
                 wrap.Children.Add(button);
             }

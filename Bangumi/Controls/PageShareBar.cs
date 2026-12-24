@@ -34,7 +34,15 @@ namespace Bangumi.Controls
                 _open.Style = style;
                 _share.Click += (sender, args) => flyout.ShowAt(_share);
             }
-            else _share.Flyout = flyout;
+            else
+            {
+                if (Application.Current is App app && !app.UseClassicControls)
+                {
+                    _share.CornerRadius = new CornerRadius(4);
+                    _open.CornerRadius = new CornerRadius(4);
+                }
+                _share.Flyout = flyout;
+            }
             _open.Click += async (sender, args) =>
             {
                 if (Uri.TryCreate(_url, UriKind.Absolute, out var uri)) await Launcher.LaunchUriAsync(uri);

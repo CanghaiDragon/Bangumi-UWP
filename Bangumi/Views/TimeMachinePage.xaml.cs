@@ -52,11 +52,16 @@ namespace Bangumi.Views
 
         private async Task InitializePageAsync()
         {
-            if (!BangumiApi.BgmOAuth.IsLogin)
+            if (!BangumiApi.BgmOAuth.IsLogin && string.IsNullOrWhiteSpace(_requestedUserId))
             {
                 await MainPage.RootPage.ShowLoginDialogAsync();
                 return;
             }
+            await PageLoadDeadline.RunAsync(nameof(TimeMachinePage), InitializePageCoreAsync);
+        }
+
+        private async Task InitializePageCoreAsync()
+        {
             if (_initialized) return;
             _initialized = true;
             var requestedUserId = _requestedUserId;
@@ -69,6 +74,11 @@ namespace Bangumi.Views
         }
 
         public async Task Refresh()
+        {
+            await PageLoadDeadline.RunAsync(nameof(TimeMachinePage), RefreshCoreAsync);
+        }
+
+        private async Task RefreshCoreAsync()
         {
             var requestedUserId = _requestedUserId;
             await ViewModel.InitializeAsync(requestedUserId);
@@ -85,6 +95,11 @@ namespace Bangumi.Views
             var target = ViewModel.User;
             AddFriendButton.Visibility = Visibility.Collapsed;
             AddFriendButton.IsEnabled = true;
+            if (!BangumiApi.BgmOAuth.IsLogin)
+            {
+                RelationshipText.Text = "登录后可查看好友关系";
+                return;
+            }
             if (target == null || target.Id <= 0)
             {
                 RelationshipText.Text = "无法确定用户关系";

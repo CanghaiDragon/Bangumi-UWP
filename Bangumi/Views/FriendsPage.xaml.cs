@@ -57,7 +57,7 @@ namespace Bangumi.Views
             _loaded = true;
             try
             {
-                await ViewModel.LoadAsync(_userName);
+                await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(FriendsPage), () => ViewModel.LoadAsync(_userName));
             }
             catch (Exception ex)
             {
@@ -69,7 +69,7 @@ namespace Bangumi.Views
 
         public async Task Refresh()
         {
-            await ViewModel.LoadAsync(_userName);
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(FriendsPage), () => ViewModel.LoadAsync(_userName));
             MainPage.RootPage.PageStatusChanged();
         }
 

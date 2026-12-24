@@ -42,7 +42,7 @@ namespace Bangumi.Views
                 return;
             }
             PageShare.SetTarget("https://bgm.tv/blog/" + _blogId, _blogId.ToString(), "Bangumi 日志", "日志");
-            await LoadAsync();
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(BlogDetailPage), LoadAsync);
         }
 
         private async Task LoadAsync()
@@ -66,7 +66,7 @@ namespace Bangumi.Views
         public async Task Refresh()
         {
             _loadedBlogId = 0;
-            await LoadAsync();
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(BlogDetailPage), LoadAsync);
         }
 
         private async Task RenderBlogContentAsync()

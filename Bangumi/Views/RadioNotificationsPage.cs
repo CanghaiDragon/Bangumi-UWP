@@ -55,6 +55,11 @@ namespace Bangumi.Views
 
         public async Task Refresh()
         {
+            await PageLoadDeadline.RunAsync(nameof(RadioNotificationsPage), RefreshCoreAsync);
+        }
+
+        private async Task RefreshCoreAsync()
+        {
             if (IsLoading) return;
             IsLoading = true;
             MainPage.RootPage?.PageStatusChanged();

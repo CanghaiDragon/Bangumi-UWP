@@ -90,6 +90,11 @@ namespace Bangumi.Views
 
         public async Task Refresh()
         {
+            await PageLoadDeadline.RunAsync(nameof(TimelineStatusPage), RefreshCoreAsync);
+        }
+
+        private async Task RefreshCoreAsync()
+        {
             if (IsLoading) return;
             IsLoading = true;
             MainPage.RootPage?.PageStatusChanged();

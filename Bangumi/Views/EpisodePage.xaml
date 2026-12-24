@@ -84,7 +84,7 @@
                     DefaultLabelPosition="Right">
             <AppBarButton IsEnabled="{x:Bind common:Converters.Not(ViewModel.IsStatusLoading), Mode=OneWay}"
                           Label="{x:Bind ViewModel.CollectionStatusText, Mode=OneWay}"
-                          ToolTipService.ToolTip="{x:Bind ViewModel.CollectionStatusText, Mode=OneWay}"
+                          ToolTipService.ToolTip="{x:Bind ViewModel.CollectionStatusToolTip, Mode=OneWay}"
                           Click="{x:Bind ViewModel.EditCollectionStatus}">
                 <FontIcon x:Name="CollectionAppBarButtonFontIcon" 
                           FontFamily="Segoe MDL2 Assets" 
@@ -93,7 +93,7 @@
             <AppBarButton Label="详情"
                           ToolTipService.ToolTip="详情"
                           Click="NavigateToDetailPage_Click"
-                          IsEnabled="{x:Bind common:Converters.Not(ViewModel.IsDetailLoading), Mode=OneWay}">
+                          IsEnabled="{x:Bind ViewModel.CanOpenDetail, Mode=OneWay}">
                 <FontIcon FontFamily="Segoe MDL2 Assets" 
                           Glyph="&#xE946;" />
             </AppBarButton>

@@ -33,7 +33,19 @@ namespace Bangumi.Views
             {
                 return;
             }
-            await ViewModel.LoadDetails();
+            await LoadDetailsWithDeadlineAsync();
+        }
+
+        private Task LoadDetailsWithDeadlineAsync()
+        {
+            var id = ViewModel.SubjectId;
+            var generation = -1;
+            return Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(EpisodePage), async () =>
+            {
+                var task = ViewModel.LoadDetails();
+                generation = ViewModel.LoadGeneration;
+                await task;
+            }, () => ViewModel.TimeoutLoadIfCurrent(generation, id));
         }
 
         public EpisodePage()
@@ -56,6 +68,11 @@ namespace Bangumi.Views
                         button.Style = buttonStyle;
                     }
                 }
+            }
+            else if (Application.Current is App app && !app.UseClassicControls)
+            {
+                foreach (var command in MyCommandBar.PrimaryCommands)
+                    if (command is AppBarButton button) button.CornerRadius = new CornerRadius(4);
             }
         }
 
@@ -97,15 +114,14 @@ namespace Bangumi.Views
             {
                 ViewModel.SubjectId = e.Parameter.ToString();
                 ViewModel.InitViewModel();
-                if (e.NavigationMode == NavigationMode.Back)
-                {
-                    ViewModel.LoadDetailsFromCache();
-                }
-                else
-                {
-                    await ViewModel.LoadDetails();
-                }
+                await LoadDetailsWithDeadlineAsync();
             }
+        }
+
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            if (e.SourcePageType != typeof(DetailPage)) ViewModel.CancelPendingLoads();
+            base.OnNavigatedFrom(e);
         }
 
         private void Page_Loaded(object sender, RoutedEventArgs e)

@@ -37,7 +37,7 @@ namespace Bangumi.ViewModels
         public string UserTitle => User == null ? "我的时光机" : $"{User.NickName} (@{User.UserName})";
         public string UserSign => User?.Sign ?? string.Empty;
         public string UserAvatar => User?.Avatar?.Medium ?? Constants.NoAvatarImgUri;
-        public bool IsOwnProfile => User != null && User.Id == _currentUserId;
+        public bool IsOwnProfile => _currentUserId > 0 && User != null && User.Id == _currentUserId;
         public string CollectionButtonText => IsOwnProfile ? "我的收藏" : "收藏";
 
         private string _introduction = "正在加载简介…";
@@ -83,12 +83,12 @@ namespace Bangumi.ViewModels
 
         public async Task InitializeAsync(string userId = null)
         {
-            if (!BangumiApi.BgmOAuth.IsLogin) return;
+            if (!BangumiApi.BgmOAuth.IsLogin && string.IsNullOrWhiteSpace(userId)) return;
             var generation = ++_loadGeneration;
             IsLoading = true;
             try
             {
-                _currentUserId = BangumiApi.BgmOAuth.MyToken.UserId;
+                _currentUserId = BangumiApi.BgmOAuth.IsLogin ? BangumiApi.BgmOAuth.MyToken?.UserId ?? 0 : 0;
                 var user = string.IsNullOrWhiteSpace(userId)
                     ? await BangumiApi.BgmApi.User()
                     : await BangumiApi.BgmApi.User(userId);

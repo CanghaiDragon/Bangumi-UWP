@@ -1,4 +1,4 @@
-﻿using Bangumi.Api;
+using Bangumi.Api;
 using Bangumi.Api.Models;
 using Bangumi.Api.Services;
 using Bangumi.Common;
@@ -111,6 +111,19 @@ namespace Bangumi
         public MainPage()
         {
             this.InitializeComponent();
+            if (Application.Current is App app && !app.UseModernControls)
+            {
+                var navigationStyle = (Style)Resources["ClassicTopNavigationItemStyle"];
+                foreach (var menuItem in NavView.MenuItems)
+                    if (menuItem is NavigationViewItem navigationItem) navigationItem.Style = navigationStyle;
+                var actionStyle = (Style)Resources["ClassicTopActionStyle"];
+                NetworkErrorButton.Style = actionStyle;
+                RefreshButton.Style = actionStyle;
+                SearchButton.Style = actionStyle;
+                RadioButton.Style = actionStyle;
+                LoginButton.Style = actionStyle;
+                SettingButton.Style = actionStyle;
+            }
             UpdateContentLayout(new Size(Window.Current.Bounds.Width, Window.Current.Bounds.Height));
 #if DEBUG
             TitleBar.Text += " (Debug)";
@@ -139,7 +152,7 @@ namespace Bangumi
             {
                 var activePage = ActivePageStatus;
                 if (activePage != null)
-                    await activePage.Refresh();
+                    await PageLoadDeadline.RunAsync(activePage.GetType().Name, activePage.Refresh);
             };
             _radioTimer.Tick += async (sender, e) => await RefreshRadioCountAsync();
             Unloaded += (sender, e) => _radioTimer.Stop();
@@ -207,17 +220,20 @@ namespace Bangumi
 
         private async void Page_Loading(FrameworkElement sender, object args)
         {
-            await BangumiWebSession.Current.LoadAsync();
-            if (BangumiApi.BgmOAuth.IsLogin)
+            await PageLoadDeadline.RunAsync(nameof(MainPage), async () =>
             {
-                NavigateToPage(typeof(ProgressPage), null, new SuppressNavigationTransitionInfo());
-            }
-            else
-            {
-                NavigateToPage(typeof(CalendarPage), null, new SuppressNavigationTransitionInfo());
-            }
-            await UpdateAvatar();
-            await RefreshRadioCountAsync();
+                await BangumiWebSession.Current.LoadAsync();
+                if (BangumiApi.BgmOAuth.IsLogin)
+                {
+                    NavigateToPage(typeof(ProgressPage), null, new SuppressNavigationTransitionInfo());
+                }
+                else
+                {
+                    NavigateToPage(typeof(CalendarPage), null, new SuppressNavigationTransitionInfo());
+                }
+                await UpdateAvatar();
+                await RefreshRadioCountAsync();
+            });
         }
 
         /// <summary>
@@ -423,6 +439,11 @@ namespace Bangumi
 
         private async Task UpdateAvatar()
         {
+            await PageLoadDeadline.RunAsync(nameof(MainPage), UpdateAvatarCoreAsync);
+        }
+
+        private async Task UpdateAvatarCoreAsync()
+        {
             AvaterImage.ImageSource = null;
             BitmapImage img;
             if (BangumiApi.BgmOAuth.IsLogin && !NetworkHelper.IsOffline)
@@ -449,30 +470,38 @@ namespace Bangumi
 
         internal async Task OnIntegratedLoginCompletedAsync()
         {
-            if (Frame != null && Frame.CurrentSourcePageType != typeof(MainPage))
+            await PageLoadDeadline.RunAsync(nameof(MainPage), async () =>
             {
-                Frame.Navigate(typeof(MainPage), null, new SuppressNavigationTransitionInfo());
-                return;
-            }
-            NavigateToPage(typeof(ProgressPage), null, new SuppressNavigationTransitionInfo());
-            ++_radioGeneration;
-            await UpdateAvatar();
-            await RefreshRadioCountAsync();
+                if (Frame != null && Frame.CurrentSourcePageType != typeof(MainPage))
+                {
+                    Frame.Navigate(typeof(MainPage), null, new SuppressNavigationTransitionInfo());
+                    return;
+                }
+                NavigateToPage(typeof(ProgressPage), null, new SuppressNavigationTransitionInfo());
+                ++_radioGeneration;
+                await UpdateAvatar();
+                await RefreshRadioCountAsync();
+            });
         }
 
         private async void RadioButton_Click(object sender, RoutedEventArgs e)
         {
-            await BangumiWebSession.Current.LoadAsync();
+            await PageLoadDeadline.RunAsync(nameof(MainPage), BangumiWebSession.Current.LoadAsync);
             if (!BangumiWebSession.Current.IsLoggedIn)
             {
                 await ShowLoginDialogAsync();
-                await BangumiWebSession.Current.LoadAsync();
+                await PageLoadDeadline.RunAsync(nameof(MainPage), BangumiWebSession.Current.LoadAsync);
                 if (!BangumiWebSession.Current.IsLoggedIn) return;
             }
             NavigateToSidePage(typeof(RadioNotificationsPage));
         }
 
         internal async Task RefreshRadioCountAsync()
+        {
+            await PageLoadDeadline.RunAsync(nameof(MainPage), RefreshRadioCountCoreAsync);
+        }
+
+        private async Task RefreshRadioCountCoreAsync()
         {
             if (_radioChecking) return;
             _radioChecking = true;
@@ -576,7 +605,7 @@ namespace Bangumi
                 Method = method,
                 Headers = headers,
                 Body = body,
-                Timeout = TimeSpan.FromSeconds(30),
+                Timeout = TimeSpan.FromSeconds(25),
                 Category = NetworkRequestCategory.Api
             });
             return new ApiTransportResponse
@@ -595,7 +624,7 @@ namespace Bangumi
                 Method = method,
                 Headers = headers,
                 Body = body,
-                Timeout = TimeSpan.FromSeconds(30),
+                Timeout = TimeSpan.FromSeconds(25),
                 Category = NetworkRequestCategory.Api
             });
             return new ApiTransportResponse
@@ -632,7 +661,7 @@ namespace Bangumi
                 Method = method,
                 Headers = requestHeaders,
                 Body = body,
-                Timeout = TimeSpan.FromSeconds(30),
+                Timeout = TimeSpan.FromSeconds(25),
                 Category = NetworkRequestCategory.Api
             });
             await session.UpdateFromResponseHeadersAsync(response.Headers);

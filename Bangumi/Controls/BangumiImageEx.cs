@@ -10,7 +10,7 @@ using Windows.UI.Xaml.Media;
 
 namespace Bangumi.Controls
 {
-    /// <summary>ImageEx that uses the selected Bangumi transport for remote images.</summary>
+    /// <summary>ImageEx that uses the selected Bangumi transport for remote images in both network modes.</summary>
     public sealed class BangumiImageEx : ImageEx
     {
 #if BANGUMI_DEBUG_OUTPUT
@@ -87,10 +87,11 @@ namespace Bangumi.Controls
                 return null;
             }
 
-            if (!SelectedNetworkTransport.IsEchEnabled)
-                return await base.ProvideCachedResourceAsync(imageUri, token);
+            if (imageUri != null && (imageUri.Scheme == Uri.UriSchemeHttp || imageUri.Scheme == Uri.UriSchemeHttps))
+                return await NetworkImageLoader.LoadBitmapAsync(imageUri, token, DiagnosticTag);
 
-            return await NetworkImageLoader.LoadBitmapAsync(imageUri, token, DiagnosticTag);
+            // App packaged and other local resources remain on ImageEx's normal path.
+            return await base.ProvideCachedResourceAsync(imageUri, token);
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)

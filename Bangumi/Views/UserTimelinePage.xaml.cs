@@ -1,5 +1,6 @@
 using Bangumi.Api;
 using Bangumi.Api.Models;
+using Bangumi.Networking;
 using System;
 using System.Collections.ObjectModel;
 using System.Collections.Generic;
@@ -49,6 +50,11 @@ namespace Bangumi.Views
         private async void TimelineLoadMoreButton_Click(object sender, RoutedEventArgs e) => await LoadTimelineAsync(false);
 
         private async Task LoadTimelineAsync(bool refresh)
+        {
+            await PageLoadDeadline.RunAsync(nameof(UserTimelinePage), () => LoadTimelineCoreAsync(refresh));
+        }
+
+        private async Task LoadTimelineCoreAsync(bool refresh)
         {
             if (IsLoading || string.IsNullOrWhiteSpace(_username) || (_hasLoaded && !refresh && !_hasMore)) return;
             IsLoading = true;

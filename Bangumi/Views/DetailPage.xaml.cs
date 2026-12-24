@@ -3,6 +3,7 @@ using Bangumi.Api;
 using Bangumi.Api.Models;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading.Tasks;
 using Bangumi.ViewModels;
 using System;
 using Windows.System;
@@ -33,9 +34,16 @@ namespace Bangumi.Views
         protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(DetailPage), () => LoadPageAsync(e.Parameter));
+        }
+
+        private async Task LoadPageAsync(object parameter)
+        {
             if (MainPage.RootPage?.IsRightContentFrame(Frame) != true)
                 MainPage.RootPage?.SelectPlaceholderItem("详情");
-            ViewModel = e.Parameter as DetailViewModel;
+            ViewModel = parameter as DetailViewModel;
+            ViewModel?.ResumeLoads?.Invoke();
+            if (ViewModel != null) ViewModel.PropertyChanged += Detail_PropertyChanged;
             var generation = ++_relationsGeneration;
             RelatedPreview.Clear();
             var subjectId = ViewModel?.SubjectId;
@@ -59,7 +67,17 @@ namespace Bangumi.Views
         protected override void OnNavigatedFrom(NavigationEventArgs e)
         {
             _relationsGeneration++;
+            if (ViewModel != null) ViewModel.PropertyChanged -= Detail_PropertyChanged;
+            ViewModel?.CancelPendingLoads?.Invoke();
             base.OnNavigatedFrom(e);
+        }
+
+        private void Detail_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e) => Bindings.Update();
+
+        private void RetrySection_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button && button.Tag is string section)
+                ViewModel?.RetrySection?.Invoke(section);
         }
 
         private void RelatedSubject_Click(object sender, RoutedEventArgs e)

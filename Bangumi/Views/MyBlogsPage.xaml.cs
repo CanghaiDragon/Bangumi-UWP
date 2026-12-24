@@ -52,12 +52,15 @@ namespace Bangumi.Views
 
         private async Task LoadAsync(bool refresh)
         {
-            try { await ViewModel.LoadAsync(refresh); }
-            catch (Exception ex)
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(MyBlogsPage), async () =>
             {
-                NotificationHelper.Notify("日志列表加载失败。", NotifyType.Error);
-                Bangumi.Api.Common.DebugOutput.WriteLine($"[MyBlogs.Page] LOAD_FAILED type={ex.GetType().Name}");
-            }
+                try { await ViewModel.LoadAsync(refresh); }
+                catch (Exception ex)
+                {
+                    NotificationHelper.Notify("日志列表加载失败。", NotifyType.Error);
+                    Bangumi.Api.Common.DebugOutput.WriteLine($"[MyBlogs.Page] LOAD_FAILED type={ex.GetType().Name}");
+                }
+            });
             MainPage.RootPage?.PageStatusChanged();
         }
 

@@ -1,4 +1,5 @@
 using Bangumi.Api.Models;
+using Bangumi.Networking;
 using Bangumi.ViewModels;
 using System;
 using System.Threading.Tasks;
@@ -31,12 +32,12 @@ namespace Bangumi.Views
             if (e.Parameter is User user && !_initialized)
             {
                 _initialized = true;
-                await ViewModel.InitializeAsync(user);
+                await PageLoadDeadline.RunAsync(nameof(UserCollectionPage), () => ViewModel.InitializeAsync(user));
                 UpdateZoomedOutItems();
             }
         }
 
-        public async Task Refresh() => await ViewModel.RefreshAsync();
+        public Task Refresh() => PageLoadDeadline.RunAsync(nameof(UserCollectionPage), ViewModel.RefreshAsync);
 
         private void UpdateZoomedOutItems()
         {

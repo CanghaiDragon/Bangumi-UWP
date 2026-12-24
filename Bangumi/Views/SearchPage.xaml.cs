@@ -44,7 +44,7 @@ namespace Bangumi.Views
                 MonoSearchGrid.ItemContainerStyle = style;
             }
             delayTimer = new Timer(1000);
-            delayTimer.Elapsed += async (sender, e) => await ViewModel.GetSearchSuggestions();
+            delayTimer.Elapsed += async (sender, e) => await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(SearchPage), ViewModel.GetSearchSuggestions);
             delayTimer.AutoReset = false;
         }
 
@@ -182,6 +182,11 @@ namespace Bangumi.Views
         }
 
         private async System.Threading.Tasks.Task LoadWebsiteSearchAsync(int index, bool refresh)
+        {
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(SearchPage), () => LoadWebsiteSearchCoreAsync(index, refresh));
+        }
+
+        private async System.Threading.Tasks.Task LoadWebsiteSearchCoreAsync(int index, bool refresh)
         {
             int slot = index - 6;
             if (slot != 0) return;

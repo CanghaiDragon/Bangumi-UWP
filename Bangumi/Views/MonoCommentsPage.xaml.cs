@@ -88,9 +88,12 @@ namespace Bangumi.Views
 
         private async Task RefreshCommentsAsync()
         {
-            _items = await BangumiApi.BgmApi.MonoComments(_args.Id, _args.IsCharacter);
-            _displayed.Clear();
-            AddBatch();
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(MonoCommentsPage), async () =>
+            {
+                _items = await BangumiApi.BgmApi.MonoComments(_args.Id, _args.IsCharacter);
+                _displayed.Clear();
+                AddBatch();
+            });
         }
 
         private async void EditComment_Click(object sender, RoutedEventArgs e)

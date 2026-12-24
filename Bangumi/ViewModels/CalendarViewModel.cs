@@ -21,6 +21,7 @@ namespace Bangumi.ViewModels
         }
 
         public ObservableCollection<Calendar> CalendarCollection { get; private set; } = new ObservableCollection<Calendar>();
+        public ObservableCollection<SubjectForCalendar> TodayItems { get; } = new ObservableCollection<SubjectForCalendar>();
 
         private bool _isLoading;
         public bool IsLoading
@@ -30,46 +31,6 @@ namespace Bangumi.ViewModels
             {
                 Set(ref _isLoading, value);
                 MainPage.RootPage.PageStatusChanged();
-            }
-        }
-
-        private bool _isUpdating;
-        public bool IsUpdating
-        {
-            get => _isUpdating;
-            set
-            {
-                Set(ref _isUpdating, value);
-            }
-        }
-
-        /// <summary>
-        /// 更新条目的收藏状态
-        /// </summary>
-        /// <param name="subject"></param>
-        /// <param name="collectionStatus"></param>
-        public async Task UpdateCollectionStatus(SubjectForCalendar subject, CollectionStatusType collectionStatus)
-        {
-            if (NetworkHelper.IsOffline)
-            {
-                NotificationHelper.Notify("无网络连接！", NotifyType.Warn);
-                return;
-            }
-            if (subject != null)
-            {
-                IsUpdating = true;
-                try
-                {
-                    var status = await BangumiApi.BgmApi.UpdateStatus(subject.Id.ToString(), collectionStatus);
-                    subject.Status = status.Status.Id;
-                    NotificationHelper.Notify($"标记 {Converters.StringOneOrTwo(subject.NameCn, subject.Name)} {status.Status.Id.GetDesc(subject.Type)} 成功！");
-                }
-                catch (Exception e)
-                {
-                    NotificationHelper.Notify($"标记 {Converters.StringOneOrTwo(subject.NameCn, subject.Name)} {collectionStatus.GetDesc(subject.Type)} 失败！\n" + e.Message,
-                                              NotifyType.Error);
-                }
-                IsUpdating = false;
             }
         }
 
@@ -86,15 +47,11 @@ namespace Bangumi.ViewModels
             {
                 IsLoading = true;
                 var calendar = await BangumiApi.BgmApi.Calendar();
-                if (BangumiApi.BgmOAuth.IsLogin)
-                {
-                    await BangumiApi.BgmApi.Status(calendar.SelectMany(t => t.Items.Select(s => s.Id.ToString())));
-                }
-                ProgressStatus(calendar);
                 if (!calendar.SequenceEqualExT(CalendarCollection.OrderBy(b => b.Weekday.Id).ToList()))
                 {
                     ProcessTimeLine(calendar);
                 }
+                UpdateTodayItems();
             }
             catch (Exception e)
             {
@@ -111,25 +68,17 @@ namespace Bangumi.ViewModels
         public void PopulateCalendarFromCache()
         {
             var cache = BangumiApi.BgmCache.Calendar();
-            ProgressStatus(cache);
             if (!cache.SequenceEqualExT(CalendarCollection.OrderBy(b => b.Weekday.Id).ToList()))
             {
                 ProcessTimeLine(cache);
             }
+            UpdateTodayItems();
         }
 
-        /// <summary>
-        /// 处理条目收藏状态
-        /// </summary>
-        private void ProgressStatus(List<Calendar> calendars)
+        public void UpdateTodayItems()
         {
-            foreach (var item in calendars)
-            {
-                foreach (var subject in item.Items)
-                {
-                    subject.Status = BangumiApi.BgmCache.Status(subject.Id.ToString())?.Status?.Id;
-                }
-            }
+            var today = CalendarCollection.FirstOrDefault(item => item.Weekday?.Id == GetDayOfWeek());
+            CollectionHelper.Differ(TodayItems, today?.Items ?? new List<SubjectForCalendar>());
         }
 
         /// <summary>

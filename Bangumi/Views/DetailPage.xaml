@@ -247,9 +247,10 @@
                 <!-- 角色资料 -->
                 <TextBlock LineHeight="34"
                            FontSize="18"
-                           Visibility="{x:Bind common:Converters.CollapsedIfNull(ViewModel.Characters)}"
                            Foreground="{StaticResource BangumiPinkBrush}"
                            Padding="0,15,0,0"><Bold>角色资料</Bold></TextBlock>
+                <TextBlock Text="{x:Bind ViewModel.CharactersStatus}" TextWrapping="Wrap"/>
+                <Button Content="重试角色资料" Tag="characters" Click="RetrySection_Click" Visibility="{x:Bind common:Converters.VisibleIf(ViewModel.CharactersFailed)}"/>
                 <ItemsControl ItemsSource="{x:Bind ViewModel.CharacterPreview}"
                               ItemTemplate="{StaticResource CrtTemplate}">
                     <ItemsControl.ItemsPanel>
@@ -275,9 +276,10 @@
                 <!-- 关联日志（网页端称为评论） -->
                 <TextBlock LineHeight="34"
                            FontSize="18"
-                           Visibility="{x:Bind common:Converters.CollapsedIfNull(ViewModel.Blogs)}"
                            Foreground="{StaticResource BangumiPinkBrush}"
                            Padding="0,15,0,0"><Bold>评论</Bold></TextBlock>
+                <TextBlock Text="{x:Bind ViewModel.BlogsStatus}" TextWrapping="Wrap"/>
+                <Button Content="重试评论" Tag="blogs" Click="RetrySection_Click" Visibility="{x:Bind common:Converters.VisibleIf(ViewModel.BlogsFailed)}"/>
                 <ItemsControl ItemsSource="{x:Bind ViewModel.BlogPreview}"
                               ItemTemplate="{StaticResource BlogTemplate}">
                     <ItemsControl.ItemsPanel>
@@ -291,9 +293,10 @@
                 <!-- 演职资料 -->
                 <TextBlock LineHeight="34"
                            FontSize="18"
-                           Visibility="{x:Bind common:Converters.CollapsedIfNull(ViewModel.Staffs)}"
                            Foreground="{StaticResource BangumiPinkBrush}"
                            Padding="0,15,0,0"><Bold>演职资料</Bold></TextBlock>
+                <TextBlock Text="{x:Bind ViewModel.StaffStatus}" TextWrapping="Wrap"/>
+                <Button Content="重试演职资料" Tag="staff" Click="RetrySection_Click" Visibility="{x:Bind common:Converters.VisibleIf(ViewModel.StaffFailed)}"/>
                 <ItemsControl ItemsSource="{x:Bind ViewModel.StaffPreview}"
                               ItemTemplate="{StaticResource StaffTemplate}">
                     <ItemsControl.ItemsPanel>

@@ -5,6 +5,10 @@
     xmlns:local="using:Bangumi">
     <Application.Resources>
         <ResourceDictionary>
+            <CornerRadius x:Key="BangumiChartCornerRadius">2</CornerRadius>
+            <CornerRadius x:Key="BangumiEpisodeCornerRadius">6</CornerRadius>
+            <CornerRadius x:Key="BangumiNavigationRevealCornerRadius">4</CornerRadius>
+            <CornerRadius x:Key="BangumiSettingsGroupCornerRadius">4</CornerRadius>
             <AcrylicBrush x:Key="BangumiPageBackgroundBrush"
                           BackgroundSource="HostBackdrop"
                           TintColor="{ThemeResource SystemChromeLowColor}"

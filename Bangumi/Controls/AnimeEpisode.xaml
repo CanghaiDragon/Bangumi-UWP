@@ -25,6 +25,7 @@
 
             <DataTemplate x:Name="EpTemplate" x:DataType="model:EpisodeWithEpStatus">
                 <Button Style="{StaticResource EpButtonStyle}" 
+                        CornerRadius="{StaticResource BangumiEpisodeCornerRadius}"
                         Content="{x:Bind Sort}" 
                         Foreground="{x:Bind common:Converters.GetEpForeground(Status, EpStatus), Mode=OneWay}"
                         Background="{x:Bind common:Converters.GetEpBackground(Status, EpStatus), Mode=OneWay}"

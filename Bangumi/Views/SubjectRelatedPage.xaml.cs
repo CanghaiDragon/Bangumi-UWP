@@ -48,6 +48,11 @@ namespace Bangumi.Views
 
         private async Task LoadAsync(bool refresh)
         {
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(SubjectRelatedPage), () => LoadCoreAsync(refresh));
+        }
+
+        private async Task LoadCoreAsync(bool refresh)
+        {
             if (IsLoading || _args == null) return;
             IsLoading = true;
             LoadingRing.IsActive = true;

@@ -23,6 +23,13 @@ namespace Bangumi.Api.Models
         public string DisplayName => string.IsNullOrWhiteSpace(NameCn) ? Name : NameCn;
     }
 
+    public sealed class MonoSubjectPage
+    {
+        public List<MonoRelatedSubject> Items { get; set; } = new List<MonoRelatedSubject>();
+        public bool HasMore { get; set; }
+        public bool FromWebsite { get; set; }
+    }
+
     public sealed class MonoRelatedPerson
     {
         [JsonPropertyName("id")] public int Id { get; set; }

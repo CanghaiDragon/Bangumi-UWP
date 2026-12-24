@@ -11,12 +11,12 @@
                 <RowDefinition Height="auto"/>
             </Grid.RowDefinitions>
             <Border Background="{ThemeResource SystemChromeMediumColor}"
-                    CornerRadius="2"
+                    CornerRadius="{StaticResource BangumiChartCornerRadius}"
                     Width="10"
                     ToolTipService.ToolTip="{Binding Count}"
                     Height="100">
                 <Border Background="{ThemeResource SystemChromeGrayColor}"
-                        CornerRadius="2"
+                        CornerRadius="{StaticResource BangumiChartCornerRadius}"
                         Height="{Binding Ratio}"
                         VerticalAlignment="Bottom"/>
             </Border>

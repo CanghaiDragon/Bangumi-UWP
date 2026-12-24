@@ -6,13 +6,13 @@ namespace Bangumi.Api.Models
     public class PagedUserEpisodeCollection
     {
         [JsonPropertyName("total")]
-        public int Total { get; set; }
+        public int? Total { get; set; }
 
         [JsonPropertyName("limit")]
-        public int Limit { get; set; }
+        public int? Limit { get; set; }
 
         [JsonPropertyName("offset")]
-        public int Offset { get; set; }
+        public int? Offset { get; set; }
 
         [JsonPropertyName("data")]
         public List<UserEpisodeCollection> Data { get; set; }
@@ -24,7 +24,7 @@ namespace Bangumi.Api.Models
         public UserEpisode Episode { get; set; }
 
         [JsonPropertyName("type")]
-        public int Type { get; set; }
+        public int? Type { get; set; }
     }
 
     public class UserEpisode

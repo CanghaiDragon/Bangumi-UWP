@@ -65,6 +65,11 @@ namespace Bangumi.Views
 
         private async Task LoadAsync(ListState state, bool isCharacter, bool refresh)
         {
+            await Bangumi.Networking.PageLoadDeadline.RunAsync(nameof(MyMonoPage), () => LoadCoreAsync(state, isCharacter, refresh));
+        }
+
+        private async Task LoadCoreAsync(ListState state, bool isCharacter, bool refresh)
+        {
             if (state.Loading || !_ready || (!refresh && state.Loaded && !state.HasMore)) return;
             state.Loading = true;
             state.Error = null;
